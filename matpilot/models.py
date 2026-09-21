@@ -1,0 +1,62 @@
+"""Validated public request models."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class MaterialPatch(StrictModel):
+    name: str = Field(min_length=1, max_length=120)
+    project_id: str | None = None
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    notes: str = Field(default="", max_length=10000)
+    band_gap: float | None = Field(default=None, ge=0, le=100)
+
+
+class ProjectInput(StrictModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r".*\S.*")
+    description: str = Field(default="", max_length=1000)
+
+
+class XrdInput(StrictModel):
+    material_id: str
+    wavelength: Literal["CuKa", "MoKa", "CoKa"] = "CuKa"
+    low: float = Field(default=10, ge=1, le=149)
+    high: float = Field(default=90, ge=2, le=150)
+
+
+class TransformInput(StrictModel):
+    material_id: str
+    factors: list[int] = Field(min_length=3, max_length=3)
+    save: bool = False
+
+
+class SpectrumInput(StrictModel):
+    name: str = Field(default="光谱分析", max_length=120)
+    text: str = Field(max_length=2000000)
+    prominence: float = Field(default=0.1, gt=0, le=1)
+    smooth: int = Field(default=7, ge=1, le=101)
+    baseline: bool = True
+
+
+class QueryInput(StrictModel):
+    sql: str = Field(min_length=1, max_length=10000)
+
+
+class ToolInput(StrictModel):
+    name: str
+    arguments: dict = Field(default_factory=dict)
+
+
+class MpInput(StrictModel):
+    formula: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9().]+$")
+    api_key: str = Field(default="", max_length=200)
+
+
+class MpImportInput(StrictModel):
+    material_id: str = Field(pattern=r"^mp-\d+$")
+    api_key: str = Field(default="", max_length=200)

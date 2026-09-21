@@ -1,0 +1,112 @@
+# MatPilot
+
+本地优先的材料数据与智能工具平台，提供 Web 工作台、Windows 桌面应用，以及供 LLM 客户端调用的 MCP 工具。
+
+当前版本：**1.1.0**。Windows x64 已构建和验证；macOS、Linux 的构建配置已提供，尚未实机验证。
+
+![硅晶胞视图](docs/images/structure.png)
+
+## 功能
+
+- 材料与研究项目管理，SQLite 存储，原始文件和操作记录追踪。
+- CIF 等结构导入，CIF/POSCAR/XYZ/LAMMPS-data 导出与超胞构建。
+- 三维晶胞查看、XRD 粉末衍射模拟、两列光谱分析。
+- 材料对比、只读 SQL 检索、分析结果与 HTML 报告导出。
+- 数据备份、Materials Project 查询与本地 MCP 工具。
+
+Materials Project 查询需要网络连接和自己的 API 密钥。演示晶体、合成光谱不属于实验数据；软件不包含 DFT 引擎，也不会计算真实第一性原理带隙。
+
+## 运行
+
+需要 Python 3.12。以下命令在仓库根目录执行：
+
+```sh
+python -m venv .venv
+```
+
+Windows 激活环境：
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+macOS/Linux 激活环境：
+
+```sh
+. .venv/bin/activate
+```
+
+桌面模式：
+
+```sh
+python -m pip install -r requirements-desktop.txt
+python desktop_entry.py
+```
+
+Web 模式：
+
+```sh
+python -m pip install -r requirements.txt
+python launch.py --browser
+```
+
+仅启动本地服务：
+
+```sh
+python launch.py --no-browser --port 8765
+```
+
+服务仅监听 `127.0.0.1`；默认端口被占用时尝试后续端口，实际地址见启动输出。桌面模式关闭窗口时停止本次启动的服务。
+
+## 桌面依赖
+
+| 系统 | 窗口引擎 | 状态 |
+| --- | --- | --- |
+| Windows 10/11 x64 | Microsoft Edge WebView2 | 已验证独立应用 |
+| macOS Apple Silicon / Intel | 系统 WKWebView | 待对应机器构建、验证 |
+| Ubuntu 22.04+ x64 | Qt6 WebEngine | 待对应机器构建、验证 |
+
+Windows 需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。Linux 可能需要额外安装 `libegl1`、`libopengl0`、`libgl1`、`libxcb-cursor0`、`libxkbcommon-x11-0`、`libnss3`、`libasound2` 等系统库，具体以发行版为准。
+
+## 数据
+
+默认目录为：
+
+- Windows：`%LOCALAPPDATA%/MatPilot`
+- macOS：`~/Library/Application Support/MatPilot`
+- Linux：`${XDG_DATA_HOME:-~/.local/share}/matpilot`
+
+`--data` 可指定目录，优先于 `MATPILOT_DATA` 环境变量。在“系统与备份”中可核对实际位置。备份恢复时先关闭软件，把备份解压到新目录，再用 `--data` 指向该目录。不要同时用多个版本编辑同一个数据库。
+
+原 V1.0 便携版默认数据在旧交付目录的 `application/data`。本版本不自动迁移它。
+桌面原生导出单文件上限为 96 MiB；更大导出可使用 Web 模式。
+
+## MCP
+
+```sh
+python launch.py --mcp --data /absolute/path/to/data
+```
+
+在“MCP 工具”页面下载连接配置。Windows 成品中的 MCP 使用带控制台的 `MatPilot.exe`；不要把它换成无控制台的 `MatPilotDesktop.exe`。移动程序后重新下载配置。
+
+## 测试与构建
+
+```sh
+python -m pip install -r requirements-desktop.txt -r requirements-dev.txt
+python -m pytest -q
+python scripts/build_desktop.py
+python scripts/smoke_packaged.py release
+```
+
+在各目标系统上分别构建，Windows 构建不能直接产出 Mac/Linux 可执行文件。构建输出位于 `release/`。
+仓库提供 `.github/workflows/desktop.yml`，可在 Actions 页面手动运行 Windows、Linux、Mac ARM/Intel 构建。流程尚未远程运行，不代表各平台已通过验收；运行可能使用账号的 Actions 配额。
+Windows 依赖快照为 `requirements-lock-windows.txt`；跨平台安装使用 `requirements-desktop.txt`。
+
+## 文档与许可
+
+- [架构说明](docs/architecture.md)
+- [验证记录](docs/validation.md)
+- [许可范围](LICENSING.md)
+- [开发过程](DEVELOPMENT.md)
+
+本项目尚未选择项目级开源许可证。第三方组件保留各自许可证，见 `third-party-licenses/` 和 `matpilot/static/vendor/`。

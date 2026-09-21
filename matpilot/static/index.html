@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>MatPilot 材料工作台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="data:," />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three.module.js" } }
+    </script>
+    <script src="/vendor/lucide.min.js" defer></script>
+    <script src="/vendor/chart.umd.js" defer></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <aside id="sidebar">
+      <a class="brand" href="#/overview"
+        ><span class="brand-symbol"><i data-lucide="atom"></i></span
+        >MatPilot<span class="version">1.1</span></a
+      >
+      <div class="workspace-label">本地研究工作区</div>
+      <nav id="navigation" aria-label="主导航"></nav>
+      <div class="sidebar-footer">
+        <span class="status-dot"></span><span>本地数据服务</span
+        ><span id="service-state">连接中</span>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button
+          class="icon-button menu-button"
+          id="menu"
+          title="切换导航"
+          aria-label="切换导航"
+        >
+          <i data-lucide="menu"></i>
+        </button>
+        <span class="breadcrumb"
+          >工作区 <i data-lucide="chevron-right"></i>
+          <span id="crumb">概览</span></span
+        >
+        <div class="topbar-right">
+          <span class="local-badge"
+            ><i data-lucide="hard-drive"></i>本地存储</span
+          ><button
+            id="refresh"
+            class="icon-button"
+            title="刷新页面"
+            aria-label="刷新页面"
+          >
+            <i data-lucide="refresh-cw"></i></button
+          ><span class="avatar">研</span>
+        </div>
+      </header>
+      <main id="main" tabindex="-1"></main>
+      <footer class="page-footer">
+        <span>MatPilot 材料数据与智能工具平台</span><span>V1.1.0</span>
+      </footer>
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <dialog id="dialog"></dialog>
+  </body>
+</html>

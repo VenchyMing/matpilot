@@ -1,0 +1,87 @@
+"""Verify a native build's API, science, backups and MCP transport."""
+
+import argparse
+import asyncio
+import io
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import httpx
+from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("release", type=Path)
+    args = parser.parse_args()
+    if sys.platform == "darwin":
+        executable = args.release / "MatPilot.app/Contents/MacOS/MatPilot"
+    else:
+        executable = args.release / "MatPilotDesktop" / ("MatPilot.exe" if sys.platform == "win32" else "MatPilot")
+    executable = executable.resolve()
+    assert executable.is_file(), executable
+    with tempfile.TemporaryDirectory(prefix="matpilot-smoke-") as directory:
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            port = reservation.getsockname()[1]
+        with open(Path(directory) / "output.log", "w", encoding="utf-8") as log:
+            process = subprocess.Popen([
+                str(executable), "--no-browser", "--port", str(port), "--data", directory,
+            ], stdout=log, stderr=log)
+            try:
+                with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-MatPilot": "1"}, timeout=60, trust_env=False) as client:
+                    for _ in range(240):
+                        assert process.poll() is None, "Packaged process exited early"
+                        try:
+                            if client.get("/api/health").status_code == 200:
+                                break
+                        except httpx.TransportError:
+                            pass
+                        time.sleep(0.5)
+                    else:
+                        raise RuntimeError("Packaged API startup timed out")
+                    assert client.get("/api/health").json()["version"] == "1.1.0"
+                    assert client.get("/").status_code == 200
+                    assert client.post("/api/demo").status_code == 200
+                    silicon = client.get("/api/materials?query=Si").json()["items"][0]
+                    peaks = client.post("/api/xrd", json={"material_id": silicon["id"]}).json()["peaks"]
+                    assert abs(peaks[0]["two_theta"] - 28.44) < 0.1
+                    for fmt in ["cif", "poscar", "xyz", "lammps-data"]:
+                        result = client.get(f"/api/materials/{silicon['id']}/export", params={"fmt": fmt})
+                        assert result.status_code == 200 and result.content
+                    backup = client.get("/api/backup")
+                    with zipfile.ZipFile(io.BytesIO(backup.content)) as archive:
+                        assert "materials.sqlite3" in archive.namelist()
+                    command = client.get("/api/mcp-config").json()["mcpServers"]["matpilot"]["command"]
+                    assert Path(command) == executable
+
+                    async def check_mcp():
+                        transport = StdioTransport(str(executable), ["--mcp", "--data", directory])
+                        async with Client(transport, timeout=60) as mcp:
+                            assert len(await mcp.list_tools()) == 7
+                            result = await mcp.call_tool("search_local_materials", {"query": "Si"})
+                            assert result.data["total"] == 1
+
+                    asyncio.run(check_mcp())
+                    client.post("/api/shutdown").raise_for_status()
+                process.wait(timeout=20)
+                assert process.returncode == 0
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=20)
+    report = {"platform": sys.platform, "api": True, "xrd": True,
+              "exports": True, "backup": True, "mcp_stdio": True, "shutdown": True}
+    (args.release / "smoke-results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

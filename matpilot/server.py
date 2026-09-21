@@ -1,0 +1,376 @@
+"""Loopback-only HTTP service and static application."""
+
+import csv
+import html
+import io
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import threading
+import zipfile
+from contextlib import asynccontextmanager, closing
+from importlib.metadata import version
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import __version__, models, science, services, store
+from .runtime import mcp_command
+
+
+@asynccontextmanager
+async def lifespan(app):
+    store.initialize()
+    yield
+
+
+app = FastAPI(title="MatPilot", version=__version__, lifespan=lifespan)
+app.add_middleware(
+    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+)
+
+
+@app.middleware("http")
+async def local_requests(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if request.headers.get("x-matpilot") != "1":
+            return JSONResponse({"detail": "请求缺少本地客户端标识"}, status_code=403)
+        if origin and origin != str(request.base_url).rstrip("/"):
+            return JSONResponse({"detail": "禁止跨站写入请求"}, status_code=403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.exception_handler(KeyError)
+async def missing(request, exc):
+    return JSONResponse({"detail": str(exc).strip("'")}, status_code=404)
+
+
+@app.exception_handler(ValueError)
+@app.exception_handler(sqlite3.Error)
+async def invalid(request, exc):
+    return JSONResponse({"detail": str(exc)[:1200]}, status_code=400)
+
+
+@app.exception_handler(ValidationError)
+async def invalid_tool(request, exc):
+    return JSONResponse({"detail": str(exc)[:1200]}, status_code=422)
+
+
+@app.get("/api/health")
+def health():
+    return {"application": "MatPilot", "version": __version__, "status": "ok"}
+
+
+@app.post("/api/shutdown")
+def shutdown():
+    server = getattr(app.state, "server", None)
+    if server is None:
+        raise ValueError("此运行模式不支持从界面关闭服务")
+    threading.Timer(0.5, lambda: setattr(server, "should_exit", True)).start()
+    return {"message": "服务正在关闭"}
+
+
+@app.get("/api/status")
+def status():
+    packages = ["pymatgen", "pymatgen-core", "ase", "scipy", "fastapi", "fastmcp"]
+    with store.connection() as db:
+        check = db.execute("PRAGMA quick_check").fetchone()[0]
+    return {
+        "version": __version__,
+        "database": check,
+        "data_dir": str(store.data_dir()),
+        "packages": {name: version(name) for name in packages},
+        "mp_configured": bool(os.environ.get("MP_API_KEY")),
+        "schema_version": 1,
+    }
+
+
+@app.get("/api/materials")
+def materials(
+    query: str = "",
+    element: str = "",
+    project_id: str = "",
+    limit: int = 100,
+    offset: int = 0,
+):
+    return store.list_materials(query, element, project_id, limit, offset)
+
+
+@app.get("/api/materials/export.csv")
+def export_csv(query: str = "", element: str = "", project_id: str = ""):
+    output = io.StringIO()
+    writer = csv.writer(output)
+    fields = [
+        "id",
+        "name",
+        "formula",
+        "spacegroup",
+        "density",
+        "volume",
+        "band_gap",
+        "source",
+    ]
+    writer.writerow(fields)
+    offset = 0
+    while True:
+        batch = store.list_materials(query, element, project_id, 500, offset)
+        for material in batch["items"]:
+            values = []
+            for field in fields:
+                value = material[field]
+                if isinstance(value, str) and value.lstrip().startswith(
+                    ("=", "+", "-", "@")
+                ):
+                    value = "'" + value
+                values.append(value)
+            writer.writerow(values)
+        offset += len(batch["items"])
+        if offset >= batch["total"]:
+            break
+    return download(output.getvalue().encode("utf-8-sig"), "materials.csv", "text/csv")
+
+
+@app.get("/api/materials/{material_id}")
+def material(material_id: str):
+    record = store.get_material(material_id)
+    record["summary"] = science.summarize(science.as_structure(record["structure"]))
+    return record
+
+
+@app.patch("/api/materials/{material_id}")
+def edit_material(material_id: str, payload: models.MaterialPatch):
+    return store.update_material(material_id, payload.model_dump())
+
+
+@app.delete("/api/materials/{material_id}")
+def remove_material(material_id: str):
+    store.delete_material(material_id)
+    return {"deleted": material_id}
+
+
+def download(content, filename, media_type="application/octet-stream"):
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/materials/{material_id}/export")
+def export(material_id: str, fmt: str = "cif"):
+    record = store.get_material(material_id)
+    text, filename = science.export_structure(record["structure"], fmt)
+    return download(text.encode("utf-8"), filename)
+
+
+@app.post("/api/import-preview")
+async def preview(file: UploadFile = File(...), fmt: str = Form("auto")):
+    content = await file.read(25 * 1024 * 1024 + 1)
+    try:
+        return science.parse_structure(content, file.filename or "POSCAR", fmt)
+    except Exception as exc:
+        raise ValueError("文件解析失败: " + str(exc)[:800]) from None
+
+
+@app.post("/api/import")
+async def import_file(
+    file: UploadFile = File(...),
+    fmt: str = Form("auto"),
+    name: str = Form(""),
+    project_id: str = Form(""),
+    tags: str = Form(""),
+):
+    content = await file.read(25 * 1024 * 1024 + 1)
+    if len(name) > 120 or len(tags) > 1000:
+        raise ValueError("名称或标签过长")
+    filename = Path(file.filename or "POSCAR").name
+    try:
+        parsed = science.parse_structure(content, filename, fmt)
+    except Exception as exc:
+        raise ValueError("文件解析失败: " + str(exc)[:800]) from None
+    source_path = store.data_dir() / "originals" / parsed["source_hash"]
+    source_path.write_bytes(content)
+    return store.add_material(
+        parsed["structure"],
+        parsed["summary"],
+        name,
+        filename,
+        project_id,
+        [t.strip() for t in tags.split(",") if t.strip()],
+        "\n".join(parsed["warnings"]),
+        parsed["band_gap"],
+        parsed["source_hash"],
+    )
+
+
+@app.get("/api/projects")
+def projects():
+    return store.projects()
+
+
+@app.post("/api/projects")
+def create_project(payload: models.ProjectInput):
+    return store.add_project(payload.name.strip(), payload.description)
+
+
+@app.post("/api/demo")
+def demo():
+    return services.seed_demo()
+
+
+@app.post("/api/xrd")
+def calculate_xrd(payload: models.XrdInput):
+    return services.run_xrd(**payload.model_dump())
+
+
+@app.post("/api/transform")
+def transform(payload: models.TransformInput):
+    record = store.get_material(payload.material_id)
+    result = science.supercell(record["structure"], payload.factors)
+    if payload.save:
+        saved = store.add_material(
+            result["structure"],
+            result["summary"],
+            record["name"] + " " + "x".join(map(str, payload.factors)),
+            "超胞 / " + record["id"],
+            record["project_id"],
+            record["tags"],
+            "派生自 " + record["id"] + "；带隙需另行计算。",
+        )
+        result["material_id"] = saved["id"]
+    return result
+
+
+@app.post("/api/spectrum")
+def analyze_spectrum(payload: models.SpectrumInput):
+    return services.run_spectrum(**payload.model_dump())
+
+
+@app.post("/api/query")
+def query(payload: models.QueryInput):
+    return store.read_query(payload.sql)
+
+
+@app.get("/api/analyses")
+def analyses():
+    return store.analyses()
+
+
+@app.get("/api/analyses/{analysis_id}")
+def analysis(analysis_id: str):
+    return store.analysis(analysis_id)
+
+
+@app.get("/api/events")
+def events():
+    return store.events()
+
+
+@app.get("/api/tools")
+def tools():
+    return services.TOOLS
+
+
+@app.post("/api/tools/call")
+def tool_call(payload: models.ToolInput):
+    return services.call_tool(payload.name, payload.arguments)
+
+
+@app.get("/api/mcp-config")
+def mcp_config():
+    command, args = mcp_command()
+    return {
+        "mcpServers": {
+            "matpilot": {
+                "command": command,
+                "args": args,
+                "env": {"MATPILOT_DATA": str(store.data_dir())},
+            }
+        }
+    }
+
+
+@app.post("/api/mp/search")
+def mp_search(payload: models.MpInput):
+    return services.search_mp(**payload.model_dump())
+
+
+@app.post("/api/mp/import")
+def mp_import(payload: models.MpImportInput):
+    return services.import_mp(**payload.model_dump())
+
+
+@app.get("/api/report/{material_id}", response_class=HTMLResponse)
+def report(material_id: str):
+    record = material(material_id)
+    escape = lambda value: html.escape(str(value if value is not None else "未记录"))
+    labels = {
+        "id": "材料编号",
+        "formula": "化学式",
+        "spacegroup": "空间群",
+        "nsites": "原子数",
+        "volume": "体积 (Å³)",
+        "density": "密度 (g/cm³)",
+        "band_gap": "带隙 (eV)",
+        "source": "数据来源",
+        "source_hash": "原始文件 SHA256",
+    }
+    rows = "".join(
+        f"<tr><th>{label}</th><td>{escape(record[key])}</td></tr>"
+        for key, label in labels.items()
+    )
+    sites = "".join(
+        f"<tr><td>{i+1}</td><td>{escape(site['element'])}</td><td>"
+        + ", ".join(f"{n:.6f}" for n in site["fractional"])
+        + "</td></tr>"
+        for i, site in enumerate(record["summary"]["sites"])
+    )
+    return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+    <title>MatPilot 材料报告</title><style>body{{font:15px 'Microsoft YaHei',sans-serif;
+    max-width:900px;margin:40px auto;color:#202525}}h1{{font-size:26px}}table{{width:100%;
+    border-collapse:collapse}}td,th{{padding:9px;border:1px solid #ddd;text-align:left;
+    overflow-wrap:anywhere}}pre{{white-space:pre-wrap}}small{{color:#666}}</style>
+    <h1>{escape(record['name'])} 材料报告</h1><p>MatPilot V{__version__} | {store.now()}</p>
+    <table>{rows}</table><h2>研究备注</h2><pre>{escape(record['notes'])}</pre>
+    <h2>晶格参数</h2><p>{escape(json.dumps(record['summary']['lattice']))}</p>
+    <h2>分数坐标</h2><table><tr><th>序号</th><th>元素</th><th>x, y, z</th></tr>{sites}</table>
+    <p><small>结构参数由给定晶体结构计算；带隙来自导入数据或人工记录。
+    本软件未执行第一性原理能带计算。</small></p></html>"""
+
+
+@app.get("/api/backup")
+def backup():
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "materials.sqlite3"
+        with store.connection() as source, closing(
+            sqlite3.connect(target)
+        ) as destination:
+            source.backup(destination)
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(target, "materials.sqlite3")
+            for item in (store.data_dir() / "originals").iterdir():
+                if item.is_file():
+                    archive.write(item, "originals/" + item.name)
+            archive.writestr(
+                "manifest.json",
+                json.dumps(
+                    {"version": __version__, "schema": 1, "created_at": store.now()}
+                ),
+            )
+        return download(output.getvalue(), "matpilot-backup.zip", "application/zip")
+
+
+STATIC = Path(__file__).parent / "static"
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

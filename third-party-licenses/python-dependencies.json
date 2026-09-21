@@ -1,0 +1,510 @@
+[
+  {
+    "name": "aiofile",
+    "version": "3.12.3"
+  },
+  {
+    "name": "altgraph",
+    "version": "0.17.5"
+  },
+  {
+    "name": "annotated-doc",
+    "version": "0.0.5"
+  },
+  {
+    "name": "annotated-types",
+    "version": "0.8.0"
+  },
+  {
+    "name": "anyio",
+    "version": "4.15.1"
+  },
+  {
+    "name": "ase",
+    "version": "3.29.0"
+  },
+  {
+    "name": "attrs",
+    "version": "26.1.0"
+  },
+  {
+    "name": "Authlib",
+    "version": "1.8.0"
+  },
+  {
+    "name": "beartype",
+    "version": "0.22.9"
+  },
+  {
+    "name": "bibtexparser",
+    "version": "1.4.4"
+  },
+  {
+    "name": "black",
+    "version": "26.5.1"
+  },
+  {
+    "name": "bottle",
+    "version": "0.13.4"
+  },
+  {
+    "name": "cachetools",
+    "version": "7.2.0"
+  },
+  {
+    "name": "caio",
+    "version": "0.12.4"
+  },
+  {
+    "name": "certifi",
+    "version": "2026.7.22"
+  },
+  {
+    "name": "cffi",
+    "version": "2.1.1"
+  },
+  {
+    "name": "charset-normalizer",
+    "version": "3.5.1"
+  },
+  {
+    "name": "click",
+    "version": "8.5.0"
+  },
+  {
+    "name": "cloudpickle",
+    "version": "3.1.2"
+  },
+  {
+    "name": "clr_loader",
+    "version": "0.3.1"
+  },
+  {
+    "name": "colorama",
+    "version": "0.4.6"
+  },
+  {
+    "name": "contourpy",
+    "version": "1.4.0"
+  },
+  {
+    "name": "cryptography",
+    "version": "50.0.1"
+  },
+  {
+    "name": "cycler",
+    "version": "0.12.1"
+  },
+  {
+    "name": "cyclopts",
+    "version": "4.25.3"
+  },
+  {
+    "name": "dnspython",
+    "version": "2.8.0"
+  },
+  {
+    "name": "docstring_parser",
+    "version": "0.18.0"
+  },
+  {
+    "name": "email-validator",
+    "version": "2.3.0"
+  },
+  {
+    "name": "exceptiongroup",
+    "version": "1.3.1"
+  },
+  {
+    "name": "fastapi",
+    "version": "0.141.1"
+  },
+  {
+    "name": "fastmcp",
+    "version": "4.0.5"
+  },
+  {
+    "name": "fastmcp-slim",
+    "version": "4.0.5"
+  },
+  {
+    "name": "fonttools",
+    "version": "4.65.0"
+  },
+  {
+    "name": "griffelib",
+    "version": "2.3.0"
+  },
+  {
+    "name": "h11",
+    "version": "0.16.0"
+  },
+  {
+    "name": "httpcore",
+    "version": "1.0.9"
+  },
+  {
+    "name": "httpcore2",
+    "version": "2.13.0"
+  },
+  {
+    "name": "httpx",
+    "version": "0.28.1"
+  },
+  {
+    "name": "httpx2",
+    "version": "2.13.0"
+  },
+  {
+    "name": "idna",
+    "version": "3.20"
+  },
+  {
+    "name": "iniconfig",
+    "version": "2.3.0"
+  },
+  {
+    "name": "jaraco.classes",
+    "version": "3.4.0"
+  },
+  {
+    "name": "jaraco.context",
+    "version": "6.1.2"
+  },
+  {
+    "name": "jaraco.functools",
+    "version": "4.6.0"
+  },
+  {
+    "name": "joblib",
+    "version": "1.6.0"
+  },
+  {
+    "name": "joserfc",
+    "version": "1.7.5"
+  },
+  {
+    "name": "jsonref",
+    "version": "1.1.0"
+  },
+  {
+    "name": "jsonschema",
+    "version": "4.26.0"
+  },
+  {
+    "name": "jsonschema-path",
+    "version": "0.5.0"
+  },
+  {
+    "name": "jsonschema-specifications",
+    "version": "2025.9.1"
+  },
+  {
+    "name": "keyring",
+    "version": "25.7.0"
+  },
+  {
+    "name": "kiwisolver",
+    "version": "1.5.1"
+  },
+  {
+    "name": "lxml",
+    "version": "6.1.3"
+  },
+  {
+    "name": "markdown-it-py",
+    "version": "4.2.0"
+  },
+  {
+    "name": "matplotlib",
+    "version": "3.11.2"
+  },
+  {
+    "name": "mcp",
+    "version": "2.2.0"
+  },
+  {
+    "name": "mcp-types",
+    "version": "2.2.0"
+  },
+  {
+    "name": "mdurl",
+    "version": "0.1.2"
+  },
+  {
+    "name": "monty",
+    "version": "2026.7.16"
+  },
+  {
+    "name": "more-itertools",
+    "version": "11.1.0"
+  },
+  {
+    "name": "mpmath",
+    "version": "1.3.0"
+  },
+  {
+    "name": "mypy_extensions",
+    "version": "1.1.0"
+  },
+  {
+    "name": "narwhals",
+    "version": "2.26.0"
+  },
+  {
+    "name": "networkx",
+    "version": "3.6.1"
+  },
+  {
+    "name": "numpy",
+    "version": "2.5.3"
+  },
+  {
+    "name": "openapi-pydantic",
+    "version": "0.5.1"
+  },
+  {
+    "name": "opentelemetry-api",
+    "version": "1.44.0"
+  },
+  {
+    "name": "orjson",
+    "version": "3.12.0"
+  },
+  {
+    "name": "packaging",
+    "version": "26.3"
+  },
+  {
+    "name": "palettable",
+    "version": "3.3.3"
+  },
+  {
+    "name": "pandas",
+    "version": "3.0.6"
+  },
+  {
+    "name": "pathable",
+    "version": "0.6.0"
+  },
+  {
+    "name": "pathspec",
+    "version": "1.1.1"
+  },
+  {
+    "name": "pefile",
+    "version": "2024.8.26"
+  },
+  {
+    "name": "pillow",
+    "version": "12.3.0"
+  },
+  {
+    "name": "platformdirs",
+    "version": "4.11.11"
+  },
+  {
+    "name": "plotly",
+    "version": "7.1.0"
+  },
+  {
+    "name": "pluggy",
+    "version": "1.6.0"
+  },
+  {
+    "name": "proxy_tools",
+    "version": "0.1.0"
+  },
+  {
+    "name": "py-key-value-aio",
+    "version": "0.4.6"
+  },
+  {
+    "name": "pycparser",
+    "version": "3.0"
+  },
+  {
+    "name": "pydantic",
+    "version": "2.13.5"
+  },
+  {
+    "name": "pydantic-settings",
+    "version": "2.15.0"
+  },
+  {
+    "name": "pydantic_core",
+    "version": "2.46.5"
+  },
+  {
+    "name": "Pygments",
+    "version": "2.21.0"
+  },
+  {
+    "name": "pyinstaller",
+    "version": "6.22.3"
+  },
+  {
+    "name": "pyinstaller-hooks-contrib",
+    "version": "2026.7"
+  },
+  {
+    "name": "PyJWT",
+    "version": "2.14.0"
+  },
+  {
+    "name": "pymatgen",
+    "version": "2026.5.4"
+  },
+  {
+    "name": "pymatgen-core",
+    "version": "2026.8.30"
+  },
+  {
+    "name": "pyparsing",
+    "version": "3.3.3"
+  },
+  {
+    "name": "pyperclip",
+    "version": "1.11.0"
+  },
+  {
+    "name": "pytest",
+    "version": "9.1.1"
+  },
+  {
+    "name": "python-dateutil",
+    "version": "2.9.0.post0"
+  },
+  {
+    "name": "python-dotenv",
+    "version": "1.2.3"
+  },
+  {
+    "name": "python-multipart",
+    "version": "0.0.32"
+  },
+  {
+    "name": "pythonnet",
+    "version": "3.1.0"
+  },
+  {
+    "name": "pytokens",
+    "version": "0.4.1"
+  },
+  {
+    "name": "pywebview",
+    "version": "6.2.1"
+  },
+  {
+    "name": "pywin32",
+    "version": "312"
+  },
+  {
+    "name": "pywin32-ctypes",
+    "version": "0.2.3"
+  },
+  {
+    "name": "PyYAML",
+    "version": "6.0.3"
+  },
+  {
+    "name": "referencing",
+    "version": "0.37.0"
+  },
+  {
+    "name": "requests",
+    "version": "2.34.2"
+  },
+  {
+    "name": "rich",
+    "version": "15.0.0"
+  },
+  {
+    "name": "rich-rst",
+    "version": "2.1.0"
+  },
+  {
+    "name": "rpds-py",
+    "version": "2026.6.3"
+  },
+  {
+    "name": "ruamel.yaml",
+    "version": "0.19.1"
+  },
+  {
+    "name": "scipy",
+    "version": "1.18.1"
+  },
+  {
+    "name": "setuptools",
+    "version": "84.0.0"
+  },
+  {
+    "name": "six",
+    "version": "1.17.0"
+  },
+  {
+    "name": "spglib",
+    "version": "2.7.0"
+  },
+  {
+    "name": "sse-starlette",
+    "version": "3.4.11"
+  },
+  {
+    "name": "starlette",
+    "version": "1.6.0"
+  },
+  {
+    "name": "sympy",
+    "version": "1.14.0"
+  },
+  {
+    "name": "tabulate",
+    "version": "0.10.0"
+  },
+  {
+    "name": "tqdm",
+    "version": "4.70.1"
+  },
+  {
+    "name": "truststore",
+    "version": "0.10.4"
+  },
+  {
+    "name": "typing-inspection",
+    "version": "0.4.4"
+  },
+  {
+    "name": "typing_extensions",
+    "version": "4.16.0"
+  },
+  {
+    "name": "tzdata",
+    "version": "2026.4"
+  },
+  {
+    "name": "uncalled-for",
+    "version": "0.4.0"
+  },
+  {
+    "name": "uncertainties",
+    "version": "3.2.3"
+  },
+  {
+    "name": "urllib3",
+    "version": "2.8.0"
+  },
+  {
+    "name": "uvicorn",
+    "version": "0.53.0"
+  },
+  {
+    "name": "watchfiles",
+    "version": "1.2.0"
+  },
+  {
+    "name": "websockets",
+    "version": "17.1"
+  }
+]
