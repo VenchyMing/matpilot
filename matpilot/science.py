@@ -99,14 +99,40 @@ def parse_structure(content, filename, fmt="auto"):
         else:
             text = content.decode("utf-8-sig")
             if fmt == "cif":
-                structure = CifParser.from_str(text).parse_structures(primitive=False)[
-                    0
-                ]
+                parser = CifParser.from_str(text)
+                blocks = list(parser.as_dict().values())
+                structure = parser.parse_structures(primitive=False)[0]
+                block = blocks[0]
+                if len(blocks) > 1:
+                    messages.append("CIF 含多个数据块，本次仅导入第一个可解析结构。")
+                if "_atom_site_occupancy" not in block:
+                    messages.append(
+                        "CIF 未声明原子占位率，解析器按全占位处理，请核对原始数据。"
+                    )
+                declared = block.get(
+                    "_space_group_IT_number", block.get("_symmetry_Int_Tables_number")
+                )
+                if declared is not None:
+                    try:
+                        actual = SpacegroupAnalyzer(
+                            structure, symprec=0.01
+                        ).get_space_group_number()
+                        if int(declared) != actual:
+                            messages.append(
+                                f"声明空间群 {declared} 与坐标推断 {actual} 不一致；请核对对称性及容差。"
+                            )
+                    except (ValueError, TypeError):
+                        messages.append("声明的空间群编号无法识别，请核对 CIF 元数据。")
             elif fmt == "poscar":
                 structure = Poscar.from_str(text).structure
             else:
                 raise ValueError("仅支持 CIF、POSCAR/CONTCAR 和 vasprun.xml")
         messages.extend(str(w.message)[:500] for w in caught[:10])
+    if len(structure) > 1 and len(structure) <= MAX_ATOMS:
+        distances = structure.distance_matrix
+        np.fill_diagonal(distances, np.inf)
+        if distances.min() < 0.6:
+            messages.append("最短原子间距小于 0.6 Å，请核对占位、坐标及化学合理性。")
     return {
         "structure": structure.as_dict(),
         "summary": summarize(structure),
@@ -147,17 +173,25 @@ def supercell(data, factors):
     return {"structure": structure.as_dict(), "summary": summarize(structure)}
 
 
-def xrd(data, wavelength="CuKa", low=10.0, high=90.0):
-    if wavelength not in {"CuKa", "MoKa", "CoKa"}:
-        raise ValueError("不支持该辐射源")
+def xrd(data, wavelength="CuKa", low=10.0, high=90.0, fwhm=0.15):
+    if isinstance(wavelength, str):
+        if wavelength not in {"CuKa", "CuKa1", "CuKa2", "MoKa", "CoKa"}:
+            raise ValueError("不支持该辐射源")
+    elif (
+        isinstance(wavelength, bool)
+        or not math.isfinite(wavelength)
+        or not 0.3 <= wavelength <= 3
+    ):
+        raise ValueError("自定义波长须为 0.3 至 3 Å")
+    if not math.isfinite(fwhm) or not 0.02 <= fwhm <= 3:
+        raise ValueError("仪器高斯展宽 FWHM 须为 0.02 至 3 度")
     if not 1 <= low < high <= 150:
         raise ValueError("2θ 范围须满足 1 ≤ 起点 < 终点 ≤ 150")
     structure = as_structure(data)
     if len(structure) > 200 or structure.volume > 3000:
         raise ValueError("本地 XRD 模拟限制为 200 原子和 3000 Å³，请使用较小晶胞")
-    pattern = XRDCalculator(wavelength=wavelength).get_pattern(
-        structure, two_theta_range=(low, high)
-    )
+    calculator = XRDCalculator(wavelength=wavelength)
+    pattern = calculator.get_pattern(structure, two_theta_range=(low, high))
     peaks = [
         {
             "two_theta": round(float(x), 5),
@@ -167,11 +201,26 @@ def xrd(data, wavelength="CuKa", low=10.0, high=90.0):
         }
         for x, y, d, hkls in zip(pattern.x, pattern.y, pattern.d_hkls, pattern.hkls)
     ]
+    # Preserve integrated stick intensities when broadening with a normalized Gaussian.
+    x = np.linspace(low, high, int(math.ceil((high - low) / min(0.02, fwhm / 6))) + 1)
+    y = np.zeros_like(x)
+    sigma = fwhm / math.sqrt(8 * math.log(2))
+    for peak in peaks:
+        y += (
+            peak["intensity"]
+            * np.exp(-0.5 * ((x - peak["two_theta"]) / sigma) ** 2)
+            / sigma
+        )
+    if y.max() > 0:
+        y *= 100 / y.max()
     return {
         "peaks": peaks,
         "wavelength": wavelength,
+        "wavelength_angstrom": calculator.wavelength,
+        "fwhm": fwhm,
+        "profile": {"x": x.tolist(), "y": y.tolist()},
         "range": [low, high],
-        "method": "pymatgen XRDCalculator; ideal powder; maximum intensity = 100",
+        "method": "pymatgen XRDCalculator; constant Gaussian instrumental FWHM; no size, strain or texture model; maximum intensity = 100",
     }
 
 

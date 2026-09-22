@@ -1,4 +1,6 @@
 import { renderStructure, elementColor } from "./viewer.js";
+import { createResearchPages } from "./research.js";
+import { createImportPage } from "./importer.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -19,7 +21,8 @@ const number = (value, digits = 3) =>
   value == null
     ? "未记录"
     : Number(value).toLocaleString("en-US", { maximumFractionDigits: digits });
-const time = (value) => new Date(value).toLocaleString("zh-CN", { hour12: false });
+const time = (value) =>
+  new Date(value).toLocaleString("zh-CN", { hour12: false });
 const main = $("#main");
 const state = {
   materials: [],
@@ -28,6 +31,8 @@ const state = {
   selected: new Set(),
   total: 0,
   generation: 0,
+  activeMaterial: "",
+  spectrumTransfer: null,
 };
 const navigation = [
   [
@@ -46,6 +51,7 @@ const navigation = [
       ["convert", "结构转换", "repeat-2"],
       ["xrd", "XRD 模拟", "chart-no-axes-combined"],
       ["spectra", "光谱分析", "activity"],
+      ["mechanical", "力学性能", "gauge"],
       ["compare", "材料对比", "columns-3"],
       ["analyses", "分析记录", "history"],
     ],
@@ -118,7 +124,8 @@ function bind(selector, event, action) {
       } catch (error) {
         toast(error.message);
       } finally {
-        if (button?.isConnected) button.disabled = false;
+        if (button?.isConnected && !button.hasAttribute("data-managed-busy"))
+          button.disabled = false;
         icons();
       }
     }),
@@ -153,7 +160,25 @@ function empty(label = "暂无数据", symbol = "inbox") {
   return /* HTML */ `<div class="empty">
     ${icon(symbol)}
     <div>${label}</div>
+    <div class="actions empty-actions">
+      <a href="#/import">导入材料</a
+      ><button data-demo-workflow>${icon("flask-conical")}运行示例流程</button
+      ><a href="#/mp">从 Materials Project 导入</a>
+    </div>
   </div>`;
+}
+
+function workflowBar(id, current) {
+  return `<nav class="workflow-bar" aria-label="材料分析流程">${[
+    ["structure", "查看结构", "box"],
+    ["convert", "转换 POSCAR", "repeat-2"],
+    ["xrd", "XRD 与实测对比", "chart-no-axes-combined"],
+  ]
+    .map(
+      ([page, label, symbol], i) =>
+        `<a href="#/${page}/${id}" ${page === current ? 'aria-current="step"' : ""}><span>${i + 1}</span>${icon(symbol)}${label}</a>`,
+    )
+    .join("")}</nav>`;
 }
 function table(headers, rows) {
   return /* HTML */ `<div class="table-wrap">
@@ -177,10 +202,15 @@ function table(headers, rows) {
   </div>`;
 }
 function field(label, control) {
-  return /* HTML */ `<div class="field"><label>${label}</label>${control}</div>`;
+  return /* HTML */ `<div class="field">
+    <label>${label}</label>${control}
+  </div>`;
 }
 function option(value, label, selected = false) {
-  return /* HTML */ `<option value="${escape(value)}" ${selected ? "selected" : ""}>
+  return /* HTML */ `<option
+    value="${escape(value)}"
+    ${selected ? "selected" : ""}
+  >
     ${escape(label)}
   </option>`;
 }
@@ -257,7 +287,8 @@ function exportRows(name, columns, rows) {
   const cell = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
   return downloadText(
     name,
-    "\uFEFF" + [columns, ...rows].map((row) => row.map(cell).join(",")).join("\r\n"),
+    "\uFEFF" +
+      [columns, ...rows].map((row) => row.map(cell).join(",")).join("\r\n"),
     "text/csv;charset=utf-8",
   );
 }
@@ -309,9 +340,8 @@ function legend(summary) {
       .map(
         (e) =>
           /* HTML */ `<span class="legend-item"
-            ><span class="swatch" style="background:${elementColor(e)}"></span>${escape(
-              e,
-            )}</span
+            ><span class="swatch" style="background:${elementColor(e)}"></span
+            >${escape(e)}</span
           >`,
       )
       .join("")}
@@ -341,7 +371,9 @@ function materialRows(materials, checkbox = false) {
           />`,
         ]
       : []),
-    /* HTML */ `<a href="#/material/${m.id}" class="formula">${escape(m.formula)}</a>`,
+    /* HTML */ `<a href="#/material/${m.id}" class="formula"
+      >${escape(m.formula)}</a
+    >`,
     /* HTML */ `<a href="#/material/${m.id}">${escape(m.name)}</a>`,
     escape(m.spacegroup),
     number(m.density),
@@ -357,7 +389,10 @@ function materialRows(materials, checkbox = false) {
 }
 
 async function overview() {
-  const [analyses, events] = await Promise.all([api("/analyses"), api("/events")]);
+  const [analyses, events] = await Promise.all([
+    api("/analyses"),
+    api("/events"),
+  ]);
   const elements = [...new Set(state.materials.flatMap((m) => m.elements))];
   const metrics = [
     [state.total, "材料记录", "database", "本地数据库"],
@@ -369,9 +404,15 @@ async function overview() {
     header(
       "研究工作区",
       "材料数据、结构与分析结果",
-      button("load-demo", "载入示例", "flask-conical") +
+      button("load-demo", "载入示例材料", "flask-conical") +
         button("go-import", "导入材料", "plus", true),
     ) +
+    `<section class="start-workflow"><div><h2>${state.total ? "继续材料分析" : "开始第一项材料研究"}</h2>
+      <p class="subline">Si · Cu · Al · Fe · NaCl · MgO · SrTiO₃ · C · Ge</p>
+      <div class="actions"><button class="primary" data-demo-workflow>${icon("play")}一键体验完整流程</button>
+      <a href="#/import">导入自己的结构</a><a href="#/mechanical">分析拉伸数据</a></div></div>
+      <div class="workflow-summary"><span>晶体结构</span>${icon("chevron-right")}<span>格式转换</span>${icon("chevron-right")}<span>XRD 对比</span>${icon("chevron-right")}<span>导出图表</span>
+      <small>示例晶体与合成对比谱 · 非实测数据</small></div></section>` +
     /* HTML */ `<div class="metric-row">
       ${metrics
         .map(
@@ -397,7 +438,8 @@ async function overview() {
               .map(
                 (e) =>
                   /* HTML */ `<div class="event-row">
-                    <span class="muted">${time(e.created_at).split(" ")[0]}</span
+                    <span class="muted"
+                      >${time(e.created_at).split(" ")[0]}</span
                     ><span>${escape(e.action)}</span
                     ><span class="mono">${escape(e.subject)}</span>
                   </div>`,
@@ -447,7 +489,11 @@ async function overview() {
   );
   bind("#load-demo", "click", async () => {
     const result = await api("/demo", { method: "POST" });
-    toast(result.created ? `已载入 ${result.created} 个理想晶体示例` : result.message);
+    toast(
+      result.created
+        ? `已载入 ${result.created} 个理想晶体示例`
+        : result.message,
+    );
     await route();
   });
   bind("#go-import", "click", () => {
@@ -506,7 +552,9 @@ async function materialsPage() {
       project_id: $("#project-filter").value,
     });
   async function load() {
-    const batch = await api("/materials?" + filters() + `&limit=15&offset=${offset}`);
+    const batch = await api(
+      "/materials?" + filters() + `&limit=15&offset=${offset}`,
+    );
     $("#material-table").innerHTML = batch.items.length
       ? table(
           ["", "化学式", "名称", "空间群", "密度 g/cm³", "带隙 eV", "标签", ""],
@@ -545,7 +593,10 @@ async function materialsPage() {
     await load();
   });
   bind("#export-csv", "click", () => {
-    return downloadUrl("materials.csv", "/api/materials/export.csv?" + filters());
+    return downloadUrl(
+      "materials.csv",
+      "/api/materials/export.csv?" + filters(),
+    );
   });
   bind("#compare-selected", "click", () => {
     if (state.selected.size < 2 || state.selected.size > 6)
@@ -558,6 +609,7 @@ async function materialsPage() {
 async function materialPage(id) {
   const record = await api("/materials/" + id);
   const summary = record.summary;
+  state.activeMaterial = id;
   main.innerHTML =
     header(
       `${escape(record.name)} <span class="formula">${escape(record.formula)}</span>`,
@@ -565,6 +617,7 @@ async function materialPage(id) {
       button("edit-record", "编辑记录", "pencil") +
         button("open-report", "材料报告", "file-text", true),
     ) +
+    workflowBar(id, "") +
     /* HTML */ `<div class="grid-detail">
       ${section(
         "晶体结构",
@@ -574,14 +627,19 @@ async function materialPage(id) {
       )}${section(
         "材料属性",
         kv([
-          ["空间群", `${escape(summary.spacegroup)} (${summary.spacegroup_number})`],
+          [
+            "空间群",
+            `${escape(summary.spacegroup)} (${summary.spacegroup_number})`,
+          ],
           ["晶系", escape(summary.crystal_system)],
           ["原子数", summary.nsites],
           ["晶胞体积", `${number(summary.volume)} Å³`],
           ["密度", `${number(summary.density)} g/cm³`],
           [
             "带隙",
-            record.band_gap == null ? "未记录" : number(record.band_gap) + " eV",
+            record.band_gap == null
+              ? "未记录"
+              : number(record.band_gap) + " eV",
           ],
           ["研究项目", escape(record.project_name || "未分配")],
           ["标签", tags(record.tags)],
@@ -623,9 +681,15 @@ async function materialPage(id) {
           maxlength="120"
           value="${escape(record.name)}"
         />`,
-      )}${field("研究项目", projectSelect("edit-project", record.project_id))}${field(
+      )}${field(
+        "研究项目",
+        projectSelect("edit-project", record.project_id),
+      )}${field(
         "标签，英文逗号分隔",
-        /* HTML */ `<input id="edit-tags" value="${escape(record.tags.join(", "))}" />`,
+        /* HTML */ `<input
+          id="edit-tags"
+          value="${escape(record.tags.join(", "))}"
+        />`,
       )}${field(
         "带隙 eV",
         /* HTML */ `<input
@@ -638,7 +702,9 @@ async function materialPage(id) {
         />`,
       )}${field(
         "研究备注与数据依据",
-        /* HTML */ `<textarea id="edit-notes">${escape(record.notes)}</textarea>`,
+        /* HTML */ `<textarea id="edit-notes">
+${escape(record.notes)}</textarea
+        >`,
       )}
       <div class="actions">
         <button type="button" id="cancel-edit">取消</button
@@ -658,7 +724,8 @@ async function materialPage(id) {
             .map((t) => t.trim())
             .filter(Boolean),
           notes: $("#edit-notes").value,
-          band_gap: $("#edit-gap").value === "" ? null : Number($("#edit-gap").value),
+          band_gap:
+            $("#edit-gap").value === "" ? null : Number($("#edit-gap").value),
         },
       });
       dialog.close();
@@ -689,120 +756,7 @@ async function materialPage(id) {
 }
 
 async function importPage() {
-  main.innerHTML =
-    header("导入材料数据", "CIF · POSCAR / CONTCAR · vasprun.xml") +
-    /* HTML */ `<div class="grid-two">
-      ${section(
-        "选择文件",
-        /* HTML */ `<div class="dropzone" id="dropzone">
-            ${icon("file-up")}<strong>结构文件</strong>
-            <div class="subline">单个文件 ≤ 25 MB</div>
-            <input type="file" id="file" aria-label="选择结构文件" />
-          </div>
-          ${field(
-            "文件格式",
-            `<select id="file-format">
-              <option value="auto">自动识别</option>
-              <option value="cif">CIF</option>
-              <option value="poscar">POSCAR / CONTCAR</option>
-              <option value="vasprun">vasprun.xml</option>
-            </select>`,
-          )}${field(
-            "材料名称",
-            '<input id="import-name" maxlength="120" placeholder="留空使用化学式">',
-          )}${field("研究项目", projectSelect())}${field(
-            "标签，英文逗号分隔",
-            '<input id="import-tags" placeholder="例如：氧化物, 项目一">',
-          )}
-          <div class="actions">
-            ${button("preview", "解析预览", "scan")}${button(
-              "import-save",
-              "导入材料库",
-              "database",
-              true,
-            )}
-          </div>`,
-      )}${section(
-        "数据预览",
-        '<div id="preview-result">' + empty("尚未选择文件", "file-search") + "</div>",
-      )}
-    </div>`;
-  let selectedFile = null;
-  $("#import-save").disabled = true;
-  const changed = (file) => {
-    selectedFile = file;
-    $("#import-save").disabled = true;
-    $("#preview-result").innerHTML = empty(
-      file ? escape(file.name) : "尚未选择文件",
-      "file-search",
-    );
-    icons();
-  };
-  bind("#file", "change", (e) => changed(e.target.files[0]));
-  bind("#file-format", "change", () => {
-    $("#import-save").disabled = true;
-  });
-  const zone = $("#dropzone");
-  zone.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    zone.classList.add("drag");
-  });
-  zone.addEventListener("dragleave", () => zone.classList.remove("drag"));
-  zone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    zone.classList.remove("drag");
-    changed(e.dataTransfer.files[0]);
-  });
-  function formData() {
-    if (!selectedFile) throw new Error("请先选择结构文件");
-    const data = new FormData();
-    data.append("file", selectedFile);
-    data.append("fmt", $("#file-format").value);
-    return data;
-  }
-  bind("#preview", "click", async () => {
-    $("#import-save").disabled = true;
-    try {
-      const result = await api("/import-preview", {
-        method: "POST",
-        body: formData(),
-      });
-      const s = result.summary;
-      $("#preview-result").innerHTML =
-        /* HTML */ `<span class="tag green">解析成功</span>` +
-        kv([
-          ["化学式", escape(s.formula)],
-          ["原子数", s.nsites],
-          ["空间群", escape(s.spacegroup)],
-          ["密度", number(s.density) + " g/cm³"],
-          ["体积", number(s.volume) + " Å³"],
-          ["带隙", number(result.band_gap)],
-        ]) +
-        (result.warnings.length
-          ? /* HTML */ `<div class="notice warning">
-              ${result.warnings.map(escape).join("<br>")}
-            </div>`
-          : "") +
-        /* HTML */ `<div class="notice mono">
-          SHA256<br />${escape(result.source_hash)}
-        </div>`;
-      $("#import-save").disabled = false;
-    } catch (error) {
-      $("#preview-result").innerHTML = /* HTML */ `<div class="notice error">
-        ${escape(error.message)}
-      </div>`;
-      throw error;
-    }
-  });
-  bind("#import-save", "click", async () => {
-    const data = formData();
-    data.append("name", $("#import-name").value);
-    data.append("project_id", $("#project").value);
-    data.append("tags", $("#import-tags").value);
-    const result = await api("/import", { method: "POST", body: data });
-    toast("材料已导入");
-    location.hash = "#/material/" + result.id;
-  });
+  return batchImportPage();
 }
 
 async function structurePage(id) {
@@ -810,7 +764,8 @@ async function structurePage(id) {
     main.innerHTML = header("晶体结构") + empty("请先导入材料");
     return;
   }
-  const chosen = id || state.materials[0].id;
+  const chosen = id || state.activeMaterial || state.materials[0].id;
+  state.activeMaterial = chosen;
   const record = await api("/materials/" + chosen);
   const s = record.summary;
   main.innerHTML =
@@ -825,6 +780,7 @@ async function structurePage(id) {
         icon("camera") +
         "</button>",
     ) +
+    workflowBar(chosen, "structure") +
     /* HTML */ `<div class="grid-tool">
       ${section(
         "结构参数",
@@ -868,18 +824,25 @@ async function structurePage(id) {
   });
 }
 
-async function convertPage() {
+async function convertPage(id) {
+  if (!state.materials.length) {
+    main.innerHTML = header("结构转换") + empty("还没有可转换的结构");
+    return;
+  }
+  const chosen = id || state.activeMaterial || state.materials[0].id;
+  state.activeMaterial = chosen;
   main.innerHTML =
     header("结构转换", "格式互转与整数倍超胞") +
+    workflowBar(chosen, "convert") +
     /* HTML */ `<div class="grid-tool">
       ${section(
         "转换设置",
-        field("材料", materialSelect()) +
+        field("材料", materialSelect("material", chosen)) +
           field(
             "导出格式",
             `<select id="export-format">
               <option value="cif">CIF</option>
-              <option value="poscar">POSCAR</option>
+              <option value="poscar" selected>POSCAR</option>
               <option value="xyz">Extended XYZ</option>
               <option value="lammps-data">LAMMPS atomic data</option>
             </select>`,
@@ -929,6 +892,10 @@ async function convertPage() {
     $("#export-preview").textContent = "参数已变更，请重新生成";
   };
   bind("#material, #export-format", "change", invalidate);
+  bind("#material", "change", (e) => {
+    state.activeMaterial = e.target.value;
+    location.hash = "#/convert/" + e.target.value;
+  });
   bind("#convert-preview", "click", async () => {
     generated = await api("/tools/call", {
       method: "POST",
@@ -971,113 +938,7 @@ async function convertPage() {
 }
 
 function drawXrd(result, target = "xrd-result") {
-  document.getElementById(target).innerHTML =
-    /* HTML */ `<div class="section-header">
-      <h2>衍射图谱</h2><span class="tag green">${result.peaks.length} 个衍射峰</span>
-      </div><div class="chart-area"><canvas id="xrd-chart"></canvas></div>` +
-    table(
-      ["2θ / °", "相对强度", "d / Å", "hkl"],
-      result.peaks.map((p) => [
-        number(p.two_theta, 4),
-        number(p.intensity, 2),
-        number(p.d_spacing, 5),
-        escape(p.hkl),
-      ]),
-    );
-  const sticks = result.peaks.flatMap((p) => [
-    { x: p.two_theta, y: 0 },
-    { x: p.two_theta, y: p.intensity },
-    { x: p.two_theta, y: 0 },
-    { x: p.two_theta, y: null },
-  ]);
-  return setupChart(
-    "xrd-chart",
-    "line",
-    {
-      datasets: [
-        {
-          data: sticks,
-          borderColor: "#138c77",
-          borderWidth: 1.4,
-          pointRadius: 0,
-        },
-      ],
-    },
-    {
-      scales: {
-        x: {
-          type: "linear",
-          min: result.range[0],
-          max: result.range[1],
-          title: { display: true, text: "2θ (°)" },
-          grid: { display: false },
-        },
-        y: {
-          min: 0,
-          max: 105,
-          title: { display: true, text: "相对强度" },
-          grid: { color: "#edf1f2" },
-        },
-      },
-    },
-  );
-}
-
-async function xrdPage() {
-  main.innerHTML =
-    header(
-      "XRD 粉末衍射模拟",
-      "理想晶体 · 强度归一化至 100",
-      button("xrd-export", "导出峰表", "download"),
-    ) +
-    /* HTML */ `<div class="grid-tool">
-      ${section(
-        "模拟参数",
-        field("材料", materialSelect()) +
-          field(
-            "辐射源",
-            '<select id="wavelength"><option>CuKa</option><option>MoKa</option><option>CoKa</option></select>',
-          ) +
-          /* HTML */ `<div class="field-row">
-            ${field(
-              "起始 2θ / °",
-              '<input id="xrd-low" type="number" min="1" max="149" value="10">',
-            )}${field(
-              "终止 2θ / °",
-              '<input id="xrd-high" type="number" min="2" max="150" value="90">',
-            )}
-          </div>` +
-          button("xrd-run", "运行模拟", "play", true) +
-          '<div class="notice">未包含仪器展宽、织构和尺寸效应。</div>',
-      )}
-      <section class="section" id="xrd-result">
-        ${empty("等待运行模拟", "chart-no-axes-combined")}
-      </section>
-    </div>`;
-  let result, chart;
-  $("#xrd-export").disabled = true;
-  bind("#xrd-run", "click", async () => {
-    result = await api("/xrd", {
-      method: "POST",
-      body: {
-        material_id: $("#material").value,
-        wavelength: $("#wavelength").value,
-        low: Number($("#xrd-low").value),
-        high: Number($("#xrd-high").value),
-      },
-    });
-    chart?.destroy();
-    chart = drawXrd(result);
-    $("#xrd-export").disabled = false;
-    toast("计算完成，已保存分析记录");
-  });
-  bind("#xrd-export", "click", () =>
-    exportRows(
-      "xrd-peaks.csv",
-      ["two_theta_deg", "relative_intensity", "d_angstrom", "hkl"],
-      result.peaks.map((p) => [p.two_theta, p.intensity, p.d_spacing, p.hkl]),
-    ),
-  );
+  return research.drawXrd(result, target);
 }
 
 function demoSpectrum() {
@@ -1085,7 +946,8 @@ function demoSpectrum() {
     "x,y\n" +
     Array.from({ length: 401 }, (_, i) => {
       const x = 100 + i * 2;
-      const gaussian = (center, width) => Math.exp(-(((x - center) / width) ** 2) / 2);
+      const gaussian = (center, width) =>
+        Math.exp(-(((x - center) / width) ** 2) / 2);
       const y =
         8 +
         x * 0.009 +
@@ -1161,6 +1023,7 @@ function drawSpectrum(result, target = "spectrum-result") {
 }
 
 async function spectraPage() {
+  const transfer = state.spectrumTransfer;
   main.innerHTML =
     header(
       "光谱分析",
@@ -1170,7 +1033,10 @@ async function spectraPage() {
     /* HTML */ `<div class="grid-tool">
       ${section(
         "分析参数",
-        field("光谱文件", '<input type="file" id="spectrum-file" accept=".csv,.txt">') +
+        field(
+          "光谱文件",
+          '<input type="file" id="spectrum-file" accept=".csv,.txt">',
+        ) +
           button("spectrum-demo", "载入合成光谱", "flask-conical") +
           "<p></p>" +
           field(
@@ -1193,20 +1059,30 @@ async function spectraPage() {
         ${empty("等待载入光谱", "activity")}
       </section>
     </div>`;
-  let text = "",
+  let text = transfer?.text || "",
     result,
     chart;
   $("#spectrum-export").disabled = true;
+  if (transfer) {
+    $("#spectrum-name").value = transfer.name;
+    $("#spectrum-result").innerHTML =
+      `<div class="notice">已载入 ${escape(transfer.name)} · <a href="#/analyses/${transfer.parent_analysis_id}">来源分析记录</a></div>`;
+  }
+  let parentAnalysisId = transfer?.parent_analysis_id || null;
   bind("#spectrum-file", "change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 2000000) throw new Error("光谱文件不能超过 2 MB");
     text = await file.text();
+    parentAnalysisId = null;
+    state.spectrumTransfer = null;
     $("#spectrum-name").value = file.name;
     toast("已载入 " + file.name);
   });
   bind("#spectrum-demo", "click", () => {
     text = demoSpectrum();
+    parentAnalysisId = null;
+    state.spectrumTransfer = null;
     $("#spectrum-name").value = "合成三峰光谱";
     toast("已载入合成光谱，非实测数据");
   });
@@ -1220,6 +1096,7 @@ async function spectraPage() {
         prominence: Number($("#prominence").value),
         smooth: Number($("#smooth").value),
         baseline: $("#baseline").checked,
+        parent_analysis_id: parentAnalysisId,
       },
     });
     chart?.destroy();
@@ -1265,7 +1142,8 @@ async function comparePage() {
   $("#compare-export").disabled = true;
   async function compare() {
     const ids = $$(".compare-check:checked").map((el) => el.value);
-    if (ids.length < 2 || ids.length > 6) throw new Error("请选择 2 至 6 个材料");
+    if (ids.length < 2 || ids.length > 6)
+      throw new Error("请选择 2 至 6 个材料");
     state.selected = new Set(ids);
     selected = await Promise.all(ids.map((id) => api("/materials/" + id)));
     const rows = [
@@ -1325,7 +1203,10 @@ async function projectsPage() {
     dialog.innerHTML = /* HTML */ `<form id="project-form">
       <h2>新建研究项目</h2>
       <p></p>
-      ${field("项目名称", '<input id="project-name" required maxlength="80">')}${field(
+      ${field(
+        "项目名称",
+        '<input id="project-name" required maxlength="80">',
+      )}${field(
         "项目描述",
         '<textarea id="project-description" maxlength="1000"></textarea>',
       )}
@@ -1361,10 +1242,10 @@ async function queryPage() {
     section(
       "查询语句",
       '<textarea id="sql" class="code" spellcheck="false" aria-label="SQL 查询">' +
-        'SELECT formula, spacegroup, density, volume, source\nFROM materials\n' +
-        'WHERE density &gt; 3\nORDER BY density DESC</textarea>' +
+        "SELECT formula, spacegroup, density, volume, source\nFROM materials\n" +
+        "WHERE density &gt; 3\nORDER BY density DESC</textarea>" +
         '<div class="split-actions"><span class="subline">' +
-        'materials · projects · analyses · events</span>' +
+        "materials · projects · analyses · events</span>" +
         button("query-run", "执行查询", "play", true) +
         "</div>",
     ) +
@@ -1410,6 +1291,7 @@ async function analysesPage(id) {
     const record = await api("/analyses/" + id);
     const params = { ...record.parameters };
     delete params.structure;
+    delete params.experiment_text;
     main.innerHTML =
       header(
         escape(record.name),
@@ -1421,8 +1303,11 @@ async function analysesPage(id) {
         /* HTML */ `<pre>${escape(JSON.stringify(params, null, 2))}</pre>`,
       ) +
       '<section id="analysis-chart" class="section"></section>';
-    if (record.kind === "XRD") drawXrd(record.result, "analysis-chart");
-    else drawSpectrum(record.result, "analysis-chart");
+    const result = { ...record.result, analysis_id: record.id };
+    if (record.kind === "XRD") drawXrd(result, "analysis-chart");
+    else if (record.kind === "拉伸")
+      research.drawMechanical(result, "analysis-chart");
+    else drawSpectrum(result, "analysis-chart");
     bind("#analysis-export", "click", () => downloadJson(id + ".json", record));
     return;
   }
@@ -1437,7 +1322,8 @@ async function analysesPage(id) {
             records.map((r) => [
               /* HTML */ `<span class="mono">${escape(r.id)}</span>`,
               escape(r.name),
-              /* HTML */ `<span class="tag ${r.kind === "XRD" ? "green" : "blue"}"
+              /* HTML */ `<span
+                class="tag ${r.kind === "XRD" ? "green" : "blue"}"
                 >${escape(r.kind)}</span
               >`,
               time(r.created_at),
@@ -1486,7 +1372,10 @@ async function mpPage() {
               escape(r.formula_pretty),
               number(r.band_gap),
               number(r.energy_above_hull),
-              /* HTML */ `<button class="mp-import" data-id="${escape(r.material_id)}">
+              /* HTML */ `<button
+                class="mp-import"
+                data-id="${escape(r.material_id)}"
+              >
                 ${icon("download")}导入
               </button>`,
             ]),
@@ -1513,7 +1402,10 @@ async function mpPage() {
 }
 
 async function mcpPage() {
-  const [tools, config] = await Promise.all([api("/tools"), api("/mcp-config")]);
+  const [tools, config] = await Promise.all([
+    api("/tools"),
+    api("/mcp-config"),
+  ]);
   main.innerHTML =
     header(
       "MCP 工具工作台",
@@ -1528,7 +1420,9 @@ async function mcpPage() {
             (t) =>
               /* HTML */ `<div class="tool-row">
                 <span
-                  >${escape(t.label)}<small class="mono">${escape(t.name)}</small></span
+                  >${escape(t.label)}<small class="mono"
+                    >${escape(t.name)}</small
+                  ></span
                 ><span class="tag ${t.access === "只读" ? "green" : "amber"}"
                   >${escape(t.access)}</span
                 >
@@ -1577,7 +1471,9 @@ async function mcpPage() {
       throw error;
     }
   });
-  bind("#config-export", "click", () => downloadJson("matpilot-mcp.json", config));
+  bind("#config-export", "click", () =>
+    downloadJson("matpilot-mcp.json", config),
+  );
 }
 
 async function eventsPage() {
@@ -1603,7 +1499,9 @@ async function eventsPage() {
           )
         : empty("暂无日志"),
     );
-  bind("#events-export", "click", () => downloadJson("matpilot-events.json", events));
+  bind("#events-export", "click", () =>
+    downloadJson("matpilot-events.json", events),
+  );
 }
 
 async function settingsPage() {
@@ -1621,7 +1519,9 @@ async function settingsPage() {
         kv([
           [
             "数据库状态",
-            /* HTML */ `<span class="tag green">${escape(status.database)}</span>`,
+            /* HTML */ `<span class="tag green"
+              >${escape(status.database)}</span
+            >`,
           ],
           ["数据库版本", status.schema_version],
           [
@@ -1695,6 +1595,32 @@ async function reportPage(id) {
   );
 }
 
+const ui = {
+  $,
+  main,
+  state,
+  api,
+  header,
+  section,
+  field,
+  button,
+  empty,
+  table,
+  number,
+  escape,
+  icon,
+  materialSelect,
+  projectSelect,
+  bind,
+  toast,
+  setupChart,
+  downloadUrl,
+  downloadJson,
+  exportRows,
+  workflowBar,
+};
+const research = createResearchPages(ui);
+const batchImportPage = createImportPage(ui);
 const pages = {
   overview,
   materials: materialsPage,
@@ -1702,7 +1628,8 @@ const pages = {
   import: importPage,
   structure: structurePage,
   convert: convertPage,
-  xrd: xrdPage,
+  xrd: research.xrdPage,
+  mechanical: research.mechanicalPage,
   spectra: spectraPage,
   compare: comparePage,
   projects: projectsPage,
@@ -1723,13 +1650,16 @@ async function route() {
     .split("?")[0]
     .split("/");
   const key = page || "overview";
-  const item = navigation.flatMap((group) => group[1]).find((item) => item[0] === key);
+  const item = navigation
+    .flatMap((group) => group[1])
+    .find((item) => item[0] === key);
   $("#crumb").textContent = item?.[1] || "材料详情";
   $$(".nav-link").forEach((link) =>
     link.classList.toggle(
       "active",
       link.dataset.route === key ||
-        (["material", "report"].includes(key) && link.dataset.route === "materials"),
+        (["material", "report"].includes(key) &&
+          link.dataset.route === "materials"),
     ),
   );
   $("#sidebar").classList.remove("open");
@@ -1751,8 +1681,29 @@ async function route() {
   }
 }
 
-$("#menu").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+$("#menu").addEventListener("click", () =>
+  $("#sidebar").classList.toggle("open"),
+);
 $("#refresh").addEventListener("click", route);
+let demoRunning = false;
+document.addEventListener("click", async (e) => {
+  const trigger = e.target.closest("[data-demo-workflow]");
+  if (!trigger || demoRunning) return;
+  demoRunning = true;
+  trigger.disabled = true;
+  toast("正在载入示例晶体并生成衍射对比结果…");
+  try {
+    const result = await api("/demo/workflow", { method: "POST" });
+    state.activeMaterial = result.material_id;
+    toast("示例流程已完成，合成对比谱与分析记录已保存");
+    location.hash = `#/xrd/${result.material_id}?analysis=${result.analysis_id}`;
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    demoRunning = false;
+    trigger.disabled = false;
+  }
+});
 window.addEventListener("hashchange", route);
 document.addEventListener("click", (e) => {
   if (

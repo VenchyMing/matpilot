@@ -2,7 +2,7 @@
 
 本地优先的材料数据与智能工具平台，提供 Web 工作台、Windows 桌面应用，以及供 LLM 客户端调用的 MCP 工具。
 
-当前版本：**1.1.0**。Windows x64 已构建和验证；macOS、Linux 的构建配置已提供，尚未实机验证。
+当前源码版本：**1.2.0**。macOS、Linux 的构建配置已提供，尚未实机验证。各版本验收情况见验证记录。
 
 ![硅晶胞视图](docs/images/structure.png)
 
@@ -13,6 +13,11 @@
 - 三维晶胞查看、XRD 粉末衍射模拟、两列光谱分析。
 - 材料对比、只读 SQL 检索、分析结果与 HTML 报告导出。
 - 数据备份、Materials Project 查询与本地 MCP 工具。
+- 一键示例工作流、带操作入口的空状态，以及跨页面保持的材料选择。
+- 多文件、文件夹和拖拽导入；逐文件校验、失败隔离和成功记录跳过。
+- XRD 自定义波长、Cu Kα1/Kα2 单线、恒定高斯展宽、实验谱叠图及来源快照。
+- XRD 结果送入光谱分析；PNG/SVG 科学图导出，可设毫米尺寸、DPI 和字号。
+- 单调拉伸 CSV 分析：弹性区间拟合、偏移屈服、抗拉强度和末端应变，保存原始数据与分析记录。
 
 Materials Project 查询需要网络连接和自己的 API 密钥。演示晶体、合成光谱不属于实验数据；软件不包含 DFT 引擎，也不会计算真实第一性原理带隙。
 
@@ -98,6 +103,8 @@ python scripts/build_desktop.py
 python scripts/smoke_packaged.py release
 ```
 
+浏览器验收脚本为 `scripts/smoke_browser.cjs`，需要 Node.js、Playwright、Sharp 和 Microsoft Edge。先以独立测试数据目录启动本地服务，再设置 `MATPILOT_TEST_URL` 指向该服务并运行脚本；脚本会新增示例、分析和测试导入记录，不应针对真实研究数据库运行。`MATPILOT_PLAYWRIGHT`、`MATPILOT_SHARP` 可指定已有模块路径。
+
 在各目标系统上分别构建，Windows 构建不能直接产出 Mac/Linux 可执行文件。构建输出位于 `release/`。
 仓库提供 `.github/workflows/desktop.yml`，可在 Actions 页面手动运行 Windows、Linux、Mac ARM/Intel 构建。流程尚未远程运行，不代表各平台已通过验收；运行可能使用账号的 Actions 配额。
 Windows 依赖快照为 `requirements-lock-windows.txt`；跨平台安装使用 `requirements-desktop.txt`。
@@ -105,6 +112,8 @@ Windows 依赖快照为 `requirements-lock-windows.txt`；跨平台安装使用 
 ## 文档与许可
 
 - [架构说明](docs/architecture.md)
+- [V1.2 使用说明](docs/v1.2-guide.md)
+- [需求与分阶段路线](docs/product-roadmap.md)
 - [验证记录](docs/validation.md)
 - [许可范围](LICENSING.md)
 - [开发过程](DEVELOPMENT.md)

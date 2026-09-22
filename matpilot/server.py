@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, models, science, services, store
+from . import __version__, figures, measurements, models, science, services, store
 from .runtime import mcp_command
 
 
@@ -232,6 +232,39 @@ def demo():
 @app.post("/api/xrd")
 def calculate_xrd(payload: models.XrdInput):
     return services.run_xrd(**payload.model_dump())
+
+
+@app.post("/api/demo/workflow")
+def demonstration_workflow():
+    return services.demo_workflow()
+
+
+@app.get("/api/examples/tensile")
+def tensile_example():
+    return {"text": measurements.example_tensile(), "source_kind": "synthetic"}
+
+
+@app.post("/api/mechanical")
+def mechanical(payload: models.MechanicalInput):
+    return services.run_mechanical(**payload.model_dump())
+
+
+@app.get("/api/analyses/{analysis_id}/figure")
+def analysis_figure(
+    analysis_id: str,
+    fmt: str = "png",
+    width: int = 180,
+    height: int = 110,
+    font_size: int = 10,
+    dpi: int = 300,
+):
+    record = store.analysis(analysis_id)
+    content = figures.render(record, fmt, width, height, font_size, dpi)
+    return download(
+        content,
+        f"{analysis_id}.{fmt}",
+        "image/png" if fmt == "png" else "image/svg+xml",
+    )
 
 
 @app.post("/api/transform")

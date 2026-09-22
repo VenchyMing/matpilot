@@ -11,6 +11,7 @@ for package in ['fastmcp', 'pymatgen', 'ase', 'scipy', 'fastapi', 'uvicorn']:
 analysis = Analysis(
     [str(root / 'launch.py')], pathex=[str(root)], datas=datas,
     hiddenimports=['uvicorn.logging', 'uvicorn.loops.auto',
+                   'matplotlib.backends.backend_svg',
                    'ase.io.extxyz', 'ase.io.lammpsdata',
                    'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto',
                    'uvicorn.lifespan.on'],

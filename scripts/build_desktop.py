@@ -24,7 +24,7 @@ def main():
     ], check=True, cwd=root)
     system = platform.system().lower()
     arch = platform.machine().lower()
-    name = f"MatPilot-1.1.0-{system}-{arch}"
+    name = f"MatPilot-1.2.0-{system}-{arch}"
     folder = "MatPilot.app" if sys.platform == "darwin" else "MatPilotDesktop"
     # tar preserves executable bits and macOS bundle symlinks.
     archive = shutil.make_archive(

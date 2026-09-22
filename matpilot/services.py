@@ -2,10 +2,13 @@
 
 import os
 import re
+import hashlib
+
+import numpy as np
 
 import httpx
 
-from . import science, store
+from . import __version__, measurements, science, store
 
 
 def seed_demo():
@@ -32,9 +35,34 @@ def seed_demo():
     return {"created": count}
 
 
-def run_xrd(material_id, wavelength="CuKa", low=10.0, high=90.0):
+def run_xrd(
+    material_id,
+    wavelength="CuKa",
+    low=10.0,
+    high=90.0,
+    fwhm=0.15,
+    experiment_text="",
+    experiment_name="",
+    experiment_source="measured",
+):
     material = store.get_material(material_id)
-    result = science.xrd(material["structure"], wavelength, low, high)
+    result = science.xrd(material["structure"], wavelength, low, high, fwhm)
+    result["material_id"] = material_id
+    result["formula"] = material["formula"]
+    if experiment_text:
+        spectrum = science.spectrum(experiment_text, smooth=1, baseline=False)
+        x, y = np.asarray(spectrum["x"]), np.asarray(spectrum["raw"])
+        mask = (x >= low) & (x <= high)
+        if mask.sum() < 5 or np.max(y[mask]) <= 0:
+            raise ValueError("对比谱与模拟范围内至少需 5 个点，且最大强度必须为正")
+        result["experiment"] = {
+            "x": x[mask].tolist(),
+            "raw": y[mask].tolist(),
+            "normalized": (y[mask] / np.max(y[mask]) * 100).tolist(),
+            "name": experiment_name,
+            "source": experiment_source,
+            "source_hash": hashlib.sha256(experiment_text.encode("utf-8")).hexdigest(),
+        }
     result["analysis_id"] = store.save_analysis(
         "XRD",
         material["formula"] + " 粉末衍射",
@@ -43,6 +71,11 @@ def run_xrd(material_id, wavelength="CuKa", low=10.0, high=90.0):
             "wavelength": wavelength,
             "low": low,
             "high": high,
+            "fwhm": fwhm,
+            "experiment_text": experiment_text,
+            "experiment_name": experiment_name,
+            "experiment_source": experiment_source,
+            "software_version": __version__,
             "structure": material["structure"],
         },
         result,
@@ -50,13 +83,83 @@ def run_xrd(material_id, wavelength="CuKa", low=10.0, high=90.0):
     return result
 
 
-def run_spectrum(name, text, prominence=0.1, smooth=7, baseline=True):
+def demo_workflow():
+    seed_demo()
+    candidates = store.list_materials(element="Si", limit=500)["items"]
+    material = next(
+        (
+            m
+            for m in candidates
+            if m["source"] == "内置理想晶体示例" and m["formula"] == "Si"
+        ),
+        None,
+    )
+    if material is None:
+        name, structure, tag = next(science.sample_structures())
+        material = store.add_material(
+            structure.as_dict(),
+            science.summarize(structure),
+            name,
+            "内置理想晶体示例",
+            tags=[tag, "演示"],
+        )
+    data = store.get_material(material["id"])
+    pattern = science.xrd(data["structure"], fwhm=0.25)
+    x = np.asarray(pattern["profile"]["x"])
+    y = np.asarray(pattern["profile"]["y"]) + 1.5 + 0.3 * np.sin(x * 4)
+    text = "two_theta,intensity\n" + "\n".join(f"{a:.6f},{b:.6f}" for a, b in zip(x, y))
+    return run_xrd(
+        material["id"],
+        experiment_text=text,
+        experiment_name="硅合成对比谱（非实测）",
+        experiment_source="synthetic",
+    )
+
+
+def run_mechanical(
+    name, text, material_id=None, source_name="", source_kind="measured", **parameters
+):
+    if material_id:
+        store.get_material(material_id)
+    result = measurements.tensile(text, **parameters)
+    result.update(source_kind=source_kind, source_name=source_name)
+    source_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    (store.data_dir() / "originals" / source_hash).write_text(text, encoding="utf-8")
+    result["analysis_id"] = store.save_analysis(
+        "拉伸",
+        name,
+        material_id,
+        {
+            **parameters,
+            "source_name": source_name,
+            "source_kind": source_kind,
+            "source_hash": source_hash,
+            "software_version": __version__,
+        },
+        result,
+    )
+    return result
+
+
+def run_spectrum(
+    name, text, prominence=0.1, smooth=7, baseline=True, parent_analysis_id=None
+):
+    parent = store.analysis(parent_analysis_id) if parent_analysis_id else None
     result = science.spectrum(text, prominence, smooth, baseline)
+    source_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    (store.data_dir() / "originals" / source_hash).write_text(text, encoding="utf-8")
     result["analysis_id"] = store.save_analysis(
         "光谱",
         name,
-        None,
-        {"prominence": prominence, "smooth": smooth, "baseline": baseline},
+        parent["material_id"] if parent else None,
+        {
+            "prominence": prominence,
+            "smooth": smooth,
+            "baseline": baseline,
+            "parent_analysis_id": parent_analysis_id,
+            "source_hash": source_hash,
+            "software_version": __version__,
+        },
         result,
     )
     return result

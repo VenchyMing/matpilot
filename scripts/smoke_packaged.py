@@ -47,12 +47,19 @@ def main():
                         time.sleep(0.5)
                     else:
                         raise RuntimeError("Packaged API startup timed out")
-                    assert client.get("/api/health").json()["version"] == "1.1.0"
+                    assert client.get("/api/health").json()["version"] == "1.2.0"
                     assert client.get("/").status_code == 200
                     assert client.post("/api/demo").status_code == 200
                     silicon = client.get("/api/materials?query=Si").json()["items"][0]
                     peaks = client.post("/api/xrd", json={"material_id": silicon["id"]}).json()["peaks"]
                     assert abs(peaks[0]["two_theta"] - 28.44) < 0.1
+                    workflow = client.post("/api/demo/workflow").json()
+                    assert workflow["experiment"]["source"] == "synthetic"
+                    assert client.get(f"/api/analyses/{workflow['analysis_id']}/figure?fmt=svg").status_code == 200
+                    assert client.get(f"/api/analyses/{workflow['analysis_id']}/figure?fmt=png").content.startswith(b"\x89PNG")
+                    tensile_text = client.get("/api/examples/tensile").json()["text"]
+                    tensile = client.post("/api/mechanical", json={"text": tensile_text, "source_kind": "synthetic"}).json()
+                    assert abs(tensile["modulus_gpa"] - 200) < 0.01
                     for fmt in ["cif", "poscar", "xyz", "lammps-data"]:
                         result = client.get(f"/api/materials/{silicon['id']}/export", params={"fmt": fmt})
                         assert result.status_code == 200 and result.content
@@ -78,7 +85,8 @@ def main():
                     process.terminate()
                     process.wait(timeout=20)
     report = {"platform": sys.platform, "api": True, "xrd": True,
-              "exports": True, "backup": True, "mcp_stdio": True, "shutdown": True}
+              "exports": True, "backup": True, "mcp_stdio": True, "shutdown": True,
+              "demo_workflow": True, "svg_export": True, "tensile": True}
     (args.release / "smoke-results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
 

@@ -4,6 +4,7 @@ pymatgen==2026.5.4
 pymatgen-core==2026.8.30
 ase==3.29.0
 scipy==1.18.1
+matplotlib==3.11.2
 fastmcp==4.0.5
 python-multipart==0.0.32
 httpx==0.28.1
