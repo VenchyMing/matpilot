@@ -66,3 +66,29 @@ def search_materials_project(formula: str) -> list:
 def run():
     store.initialize()
     mcp.run(transport="stdio", show_banner=False)
+
+
+@mcp.tool
+def build_crystal(parameters: dict) -> dict:
+    """Build an ordered crystal from cell/spacegroup/sites. Preview unless save=true."""
+    return services.call_tool("build_crystal", parameters)
+
+
+@mcp.tool
+def edit_crystal(parameters: dict) -> dict:
+    """Edit sites, vacancies, cell or slab. 1-based indices. Save creates a new material."""
+    return services.call_tool("edit_crystal", parameters)
+
+
+@mcp.tool
+def measure_geometry(material_id: str, indices: list[int]) -> dict:
+    """MIC distance (two indices) or angle (three; middle vertex). Indices start at 1."""
+    return services.call_tool(
+        "measure_geometry", {"material_id": material_id, "indices": indices}
+    )
+
+
+@mcp.tool
+def generate_calculation_inputs(parameters: dict) -> dict:
+    """Create VASP/QE/LAMMPS input drafts and provenance. Does not execute an engine."""
+    return services.call_tool("generate_calculation_inputs", parameters)

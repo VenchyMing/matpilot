@@ -96,14 +96,35 @@ export function renderStructure(container, summary) {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.01, extent * 100);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.minDistance = extent * 0.3;
+  controls.minDistance = extent * 0.05;
   controls.maxDistance = extent * 8;
   controls.autoRotate = true;
   controls.autoRotateSpeed = 0.6;
   const reset = () => {
     controls.target.set(0, 0, 0);
-    const distance = extent * (container.clientWidth < 430 ? 3.4 : 2.6);
-    camera.position.set(distance * 0.8, distance * 0.6, distance);
+    const direction = new THREE.Vector3(0.8, 0.6, 1).normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+    const up = direction.clone().cross(right).normalize();
+    const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const aspect = Math.max(
+      container.clientWidth / container.clientHeight,
+      0.2,
+    );
+    // Fit every cell corner in the camera plane, including long slab cells.
+    const distance =
+      Math.max(
+        ...corners.map((corner) => {
+          const point = corner.clone().sub(center);
+          return (
+            point.dot(direction) +
+            Math.max(
+              Math.abs(point.dot(right)) / (tangent * aspect),
+              Math.abs(point.dot(up)) / tangent,
+            )
+          );
+        }),
+      ) * 1.2;
+    camera.position.copy(direction.multiplyScalar(distance));
     controls.update();
   };
   const resize = () => {

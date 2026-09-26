@@ -1,6 +1,7 @@
 import { renderStructure, elementColor } from "./viewer.js";
 import { createResearchPages } from "./research.js";
 import { createImportPage } from "./importer.js";
+import { createModelingPage } from "./modeling.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -48,6 +49,7 @@ const navigation = [
     "分析与计算",
     [
       ["structure", "晶体结构", "box"],
+      ["modeling", "建模工作台", "atom"],
       ["convert", "结构转换", "repeat-2"],
       ["xrd", "XRD 模拟", "chart-no-axes-combined"],
       ["spectra", "光谱分析", "activity"],
@@ -171,6 +173,7 @@ function empty(label = "暂无数据", symbol = "inbox") {
 function workflowBar(id, current) {
   return `<nav class="workflow-bar" aria-label="材料分析流程">${[
     ["structure", "查看结构", "box"],
+    ["modeling", "建模与计算输入", "atom"],
     ["convert", "转换 POSCAR", "repeat-2"],
     ["xrd", "XRD 与实测对比", "chart-no-axes-combined"],
   ]
@@ -1291,6 +1294,7 @@ async function analysesPage(id) {
     const record = await api("/analyses/" + id);
     const params = { ...record.parameters };
     delete params.structure;
+    delete params.parent_structure;
     delete params.experiment_text;
     main.innerHTML =
       header(
@@ -1307,7 +1311,12 @@ async function analysesPage(id) {
     if (record.kind === "XRD") drawXrd(result, "analysis-chart");
     else if (record.kind === "拉伸")
       research.drawMechanical(result, "analysis-chart");
-    else drawSpectrum(result, "analysis-chart");
+    else if (["建模", "计算输入"].includes(record.kind))
+      modeling.renderRun(result, "analysis-chart");
+    else if (record.kind === "光谱") drawSpectrum(result, "analysis-chart");
+    else
+      $("#analysis-chart").innerHTML =
+        `<pre>${escape(JSON.stringify(result, null, 2))}</pre>`;
     bind("#analysis-export", "click", () => downloadJson(id + ".json", record));
     return;
   }
@@ -1621,12 +1630,14 @@ const ui = {
 };
 const research = createResearchPages(ui);
 const batchImportPage = createImportPage(ui);
+const modeling = createModelingPage(ui);
 const pages = {
   overview,
   materials: materialsPage,
   material: materialPage,
   import: importPage,
   structure: structurePage,
+  modeling: modeling.page,
   convert: convertPage,
   xrd: research.xrdPage,
   mechanical: research.mechanicalPage,

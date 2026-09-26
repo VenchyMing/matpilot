@@ -10,7 +10,9 @@ from matpilot.runtime import configure_data, create_listener, wait_ready
 
 
 def main(default_desktop=False):
-    parser = argparse.ArgumentParser(description="MatPilot V1.1")
+    from matpilot import __version__
+
+    parser = argparse.ArgumentParser(description="MatPilot " + __version__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mcp", action="store_true")
     mode.add_argument("--no-browser", action="store_true")
@@ -40,12 +42,19 @@ def main(default_desktop=False):
     listener = create_listener(args.port)
     port = listener.getsockname()[1]
     address = f"http://127.0.0.1:{port}"
-    server = uvicorn.Server(uvicorn.Config(
-        app, host="127.0.0.1", port=port, log_level="warning",
-        timeout_graceful_shutdown=5,
-    ))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            timeout_graceful_shutdown=5,
+        )
+    )
     app.state.server = server
-    desktop = args.desktop or (default_desktop and not (args.browser or args.no_browser))
+    desktop = args.desktop or (
+        default_desktop and not (args.browser or args.no_browser)
+    )
     print("MatPilot: " + address)
     try:
         if desktop:
@@ -54,6 +63,7 @@ def main(default_desktop=False):
             run_desktop(server, listener, address, data)
         else:
             if not args.no_browser:
+
                 def open_when_ready():
                     try:
                         wait_ready(address, server)

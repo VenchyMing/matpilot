@@ -271,6 +271,18 @@ TOOLS = [
 def call_tool(name, arguments):
     from pydantic import validate_call
 
+    from . import modeling
+
+    modeling_tools = {
+        "build_crystal": (modeling.CrystalInput, modeling.build),
+        "edit_crystal": (modeling.EditInput, modeling.edit),
+        "measure_geometry": (modeling.MeasureInput, modeling.measure),
+        "generate_calculation_inputs": (modeling.EngineInput, modeling.input_package),
+    }
+    if name in modeling_tools:
+        model, action = modeling_tools[name]
+        return action(model.model_validate(arguments))
+
     def search_local_materials(query: str = "", element: str = ""):
         return store.list_materials(query=query, element=element)
 
@@ -314,3 +326,36 @@ def call_tool(name, arguments):
     if name not in registry:
         raise ValueError("工具不存在")
     return validate_call(registry[name])(**arguments)
+
+
+TOOLS.extend(
+    [
+        {
+            "name": "build_crystal",
+            "label": "创建晶体模型",
+            "access": "预览；save=true 写入",
+            "example": {
+                "spacegroup": 225,
+                "sites": [{"element": "Cu", "fractional": [0, 0, 0]}],
+            },
+        },
+        {
+            "name": "edit_crystal",
+            "label": "编辑晶体与缺陷",
+            "access": "预览；save=true 写入",
+            "example": {"material_id": "", "operation": "vacancy", "site_index": 1},
+        },
+        {
+            "name": "measure_geometry",
+            "label": "周期结构几何测量",
+            "access": "只读",
+            "example": {"material_id": "", "indices": [1, 2]},
+        },
+        {
+            "name": "generate_calculation_inputs",
+            "label": "生成计算输入包",
+            "access": "写入分析记录；不执行引擎",
+            "example": {"material_id": "", "engine": "vasp", "task": "relax"},
+        },
+    ]
+)

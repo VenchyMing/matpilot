@@ -22,7 +22,7 @@ analysis = Analysis(
     [str(root / 'desktop_entry.py')], pathex=[str(root)], datas=datas,
     hiddenimports=['uvicorn.logging', 'uvicorn.loops.auto',
                    'matplotlib.backends.backend_svg',
-                   'ase.io.extxyz', 'ase.io.lammpsdata',
+                   'ase.io.extxyz', 'ase.io.lammpsdata', 'ase.io.espresso',
                    'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets.auto',
                    'uvicorn.lifespan.on'],
     excludes=excluded,
@@ -39,5 +39,5 @@ collection = COLLECT(gui, cli, analysis.binaries, analysis.datas,
 if sys.platform == 'darwin':
     app = BUNDLE(collection, name='MatPilot.app',
                  bundle_identifier='org.matpilot.desktop',
-                 info_plist={'CFBundleShortVersionString': '1.2.0',
+                 info_plist={'CFBundleShortVersionString': '1.3.0',
                              'NSHighResolutionCapable': True})

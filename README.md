@@ -2,7 +2,7 @@
 
 本地优先的材料数据与智能工具平台，提供 Web 工作台、Windows 桌面应用，以及供 LLM 客户端调用的 MCP 工具。
 
-当前源码版本：**1.2.0**。macOS、Linux 的构建配置已提供，尚未实机验证。各版本验收情况见验证记录。
+当前源码版本：**1.3.0**。macOS、Linux 的构建配置已提供，尚未实机验证。各版本验收情况见验证记录。
 
 ![硅晶胞视图](docs/images/structure.png)
 
@@ -18,6 +18,9 @@
 - XRD 自定义波长、Cu Kα1/Kα2 单线、恒定高斯展宽、实验谱叠图及来源快照。
 - XRD 结果送入光谱分析；PNG/SVG 科学图导出，可设毫米尺寸、DPI 和字号。
 - 单调拉伸 CSV 分析：弹性区间拟合、偏移屈服、抗拉强度和末端应变，保存原始数据与分析记录。
+- 晶体创建、原子编辑、空位/替位/间隙、标准晶胞、Miller 切面与周期几何测量。
+- 受限单元素金属的 ASE EMT 固定胞弛豫演示，保存能量/力轨迹和收敛状态。
+- VASP、Quantum ESPRESSO、LAMMPS EAM/alloy 输入草稿与 ZIP 导出；外部引擎尚未执行。
 
 Materials Project 查询需要网络连接和自己的 API 密钥。演示晶体、合成光谱不属于实验数据；软件不包含 DFT 引擎，也不会计算真实第一性原理带隙。
 
@@ -113,6 +116,8 @@ Windows 依赖快照为 `requirements-lock-windows.txt`；跨平台安装使用 
 
 - [架构说明](docs/architecture.md)
 - [V1.2 使用说明](docs/v1.2-guide.md)
+- [V1.3 建模工作台](docs/v1.3-guide.md)
+- [Materials Studio 功能对照与架构](docs/materials-studio-coverage.md)
 - [需求与分阶段路线](docs/product-roadmap.md)
 - [验证记录](docs/validation.md)
 - [许可范围](LICENSING.md)

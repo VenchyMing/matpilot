@@ -20,7 +20,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, figures, measurements, models, science, services, store
+from . import (
+    __version__,
+    figures,
+    measurements,
+    modeling,
+    models,
+    science,
+    services,
+    store,
+)
 from .runtime import mcp_command
 
 
@@ -288,6 +297,43 @@ def transform(payload: models.TransformInput):
 @app.post("/api/spectrum")
 def analyze_spectrum(payload: models.SpectrumInput):
     return services.run_spectrum(**payload.model_dump())
+
+
+@app.post("/api/model/build")
+def build_crystal(payload: modeling.CrystalInput):
+    return modeling.build(payload)
+
+
+@app.post("/api/model/edit")
+def edit_crystal(payload: modeling.EditInput):
+    return modeling.edit(payload)
+
+
+@app.post("/api/model/measure")
+def measure_crystal(payload: modeling.MeasureInput):
+    return modeling.measure(payload)
+
+
+@app.post("/api/model/relax")
+def relax_crystal(payload: modeling.RelaxInput):
+    return modeling.relax(payload)
+
+
+@app.post("/api/model/inputs")
+def generate_inputs(payload: modeling.EngineInput):
+    return modeling.input_package(payload)
+
+
+@app.get("/api/analyses/{analysis_id}/inputs.zip")
+def input_archive(analysis_id: str):
+    record = store.analysis(analysis_id)
+    if record["kind"] != "计算输入":
+        raise ValueError("此记录不包含计算输入文件")
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in record["result"]["files"].items():
+            archive.writestr(name, content)
+    return download(output.getvalue(), analysis_id + "-inputs.zip", "application/zip")
 
 
 @app.post("/api/query")

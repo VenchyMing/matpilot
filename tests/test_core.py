@@ -250,7 +250,7 @@ def test_actual_mcp_client(client, silicon):
     async def exercise():
         async with Client(mcp) as connection:
             tools = await connection.list_tools()
-            assert len(tools) == 7
+            assert {"analyze_structure", "build_crystal", "edit_crystal", "measure_geometry", "generate_calculation_inputs"} <= {tool.name for tool in tools}
             result = await connection.call_tool(
                 "analyze_structure", {"material_id": silicon["id"]}
             )

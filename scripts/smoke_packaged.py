@@ -47,7 +47,7 @@ def main():
                         time.sleep(0.5)
                     else:
                         raise RuntimeError("Packaged API startup timed out")
-                    assert client.get("/api/health").json()["version"] == "1.2.0"
+                    assert client.get("/api/health").json()["version"] == "1.3.0"
                     assert client.get("/").status_code == 200
                     assert client.post("/api/demo").status_code == 200
                     silicon = client.get("/api/materials?query=Si").json()["items"][0]
@@ -60,6 +60,14 @@ def main():
                     tensile_text = client.get("/api/examples/tensile").json()["text"]
                     tensile = client.post("/api/mechanical", json={"text": tensile_text, "source_kind": "synthetic"}).json()
                     assert abs(tensile["modulus_gpa"] - 200) < 0.01
+                    model = client.post("/api/model/build", json={"spacegroup":225,"sites":[{"element":"Cu","fractional":[0,0,0]}],"save":True}).json()
+                    assert model["summary"]["nsites"] == 4
+                    for engine in ["vasp", "qe", "lammps"]:
+                        inputs = client.post("/api/model/inputs", json={"material_id":model["material_id"],"engine":engine,"potential":"Cu.eam.alloy"})
+                        assert inputs.status_code == 200, inputs.text
+                    relaxed = client.post("/api/model/relax", json={"material_id":model["material_id"]})
+                    assert relaxed.status_code == 200, relaxed.text
+                    assert relaxed.json()["optimization"]["converged"]
                     for fmt in ["cif", "poscar", "xyz", "lammps-data"]:
                         result = client.get(f"/api/materials/{silicon['id']}/export", params={"fmt": fmt})
                         assert result.status_code == 200 and result.content
@@ -72,7 +80,7 @@ def main():
                     async def check_mcp():
                         transport = StdioTransport(str(executable), ["--mcp", "--data", directory])
                         async with Client(transport, timeout=60) as mcp:
-                            assert len(await mcp.list_tools()) == 7
+                            assert len(await mcp.list_tools()) == 11
                             result = await mcp.call_tool("search_local_materials", {"query": "Si"})
                             assert result.data["total"] == 1
 
@@ -86,7 +94,8 @@ def main():
                     process.wait(timeout=20)
     report = {"platform": sys.platform, "api": True, "xrd": True,
               "exports": True, "backup": True, "mcp_stdio": True, "shutdown": True,
-              "demo_workflow": True, "svg_export": True, "tensile": True}
+              "demo_workflow": True, "svg_export": True, "tensile": True,
+              "modeling": True, "input_packages": True, "emt": True}
     (args.release / "smoke-results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
 

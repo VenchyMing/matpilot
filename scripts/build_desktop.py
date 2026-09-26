@@ -17,19 +17,34 @@ def main():
     output = args.output.resolve()
     work = args.work.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    subprocess.run([
-        sys.executable, "-m", "PyInstaller", "--noconfirm",
-        "--distpath", str(output), "--workpath", str(work),
-        str(root / "MatPilotDesktop.spec"),
-    ], check=True, cwd=root)
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--distpath",
+            str(output),
+            "--workpath",
+            str(work),
+            str(root / "MatPilotDesktop.spec"),
+        ],
+        check=True,
+        cwd=root,
+    )
     system = platform.system().lower()
     arch = platform.machine().lower()
-    name = f"MatPilot-1.2.0-{system}-{arch}"
+    sys.path.insert(0, str(root))
+    from matpilot import __version__
+
+    name = f"MatPilot-{__version__}-{system}-{arch}"
     folder = "MatPilot.app" if sys.platform == "darwin" else "MatPilotDesktop"
     # tar preserves executable bits and macOS bundle symlinks.
     archive = shutil.make_archive(
-        str(output / name), "zip" if sys.platform == "win32" else "gztar",
-        root_dir=output, base_dir=folder,
+        str(output / name),
+        "zip" if sys.platform == "win32" else "gztar",
+        root_dir=output,
+        base_dir=folder,
     )
     print(archive)
 
