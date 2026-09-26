@@ -166,6 +166,9 @@ def run_spectrum(
 
 
 def mp_request(parameters, api_key=""):
+    from .providers import assert_network_allowed
+
+    assert_network_allowed()
     key = api_key.strip() or os.environ.get("MP_API_KEY", "")
     if not key:
         raise ValueError(
@@ -273,6 +276,17 @@ def call_tool(name, arguments):
 
     from . import modeling
 
+    if name in {
+        "fit_xrd",
+        "submit_lammps_job",
+        "get_task_status",
+        "get_analysis_result",
+        "get_approval_status",
+    }:
+        from . import mcp_server
+
+        return validate_call(getattr(mcp_server, name))(**arguments)
+
     modeling_tools = {
         "build_crystal": (modeling.CrystalInput, modeling.build),
         "edit_crystal": (modeling.EditInput, modeling.edit),
@@ -356,6 +370,40 @@ TOOLS.extend(
             "label": "生成计算输入包",
             "access": "写入分析记录；不执行引擎",
             "example": {"material_id": "", "engine": "vasp", "task": "relax"},
+        },
+        {
+            "name": "fit_xrd",
+            "label": "申请 XRD 轮廓拟合",
+            "access": "人工审批后计算",
+            "example": {"analysis_id": "", "parameters": {"shape": "pseudo_voigt"}},
+        },
+        {
+            "name": "submit_lammps_job",
+            "label": "申请 LAMMPS 排队计算",
+            "access": "人工审批后计算；复用已有势",
+            "example": {
+                "material_id": "",
+                "reference_analysis_id": "",
+                "task": "relax",
+            },
+        },
+        {
+            "name": "get_task_status",
+            "label": "读取计算任务状态",
+            "access": "只读",
+            "example": {"analysis_id": ""},
+        },
+        {
+            "name": "get_analysis_result",
+            "label": "读取分析结果摘要",
+            "access": "只读",
+            "example": {"analysis_id": ""},
+        },
+        {
+            "name": "get_approval_status",
+            "label": "读取审批状态",
+            "access": "只读",
+            "example": {"request_id": ""},
         },
     ]
 )

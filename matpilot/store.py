@@ -4,11 +4,13 @@ import json
 import os
 import sqlite3
 import uuid
+import re
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .runtime import default_data_dir
+from . import migrations
 
 
 def data_dir():
@@ -38,6 +40,22 @@ def connection():
 
 
 def initialize():
+    with migrations.migration_lock(data_dir()), connection() as db:
+        exists = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'"
+        ).fetchone()
+        if exists:
+            migrations.version(db)
+        elif db.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table'"
+        ).fetchone()[0]:
+            raise ValueError("Unrecognized database; refusing to modify it.")
+        if not exists:
+            _initialize_v1()
+        migrations.upgrade(db, data_dir())
+
+
+def _initialize_v1():
     with connection() as db:
         db.executescript("""
             PRAGMA journal_mode=WAL;
@@ -93,7 +111,7 @@ def decode(row, full=False):
 
 
 def list_materials(query="", element="", project_id="", limit=100, offset=0):
-    conditions, args = [], []
+    conditions, args = ["m.deleted_at IS NULL"], []
     if query:
         conditions.append("(m.name LIKE ? OR m.formula LIKE ? OR m.tags LIKE ?)")
         args.extend([f"%{query}%"] * 3)
@@ -122,7 +140,7 @@ def get_material(material_id):
     with connection() as db:
         row = db.execute(
             "SELECT m.*,p.name AS project_name FROM materials m "
-            "LEFT JOIN projects p ON m.project_id=p.id WHERE m.id=?",
+            "LEFT JOIN projects p ON m.project_id=p.id WHERE m.id=? AND m.deleted_at IS NULL",
             (material_id,),
         ).fetchone()
     if row is None:
@@ -164,7 +182,10 @@ def add_material(
     )
     with connection() as db:
         db.execute(
-            "INSERT INTO materials VALUES (" + ",".join(["?"] * 17) + ")", fields
+            "INSERT INTO materials (id,name,formula,elements,nsites,volume,density,spacegroup,band_gap,project_id,tags,notes,source,source_hash,structure,created_at,updated_at) VALUES ("
+            + ",".join(["?"] * 17)
+            + ")",
+            fields,
         )
         audit(db, "导入材料", material_id, source)
     return get_material(material_id)
@@ -184,7 +205,7 @@ def update_material(material_id, values):
         cursor = db.execute(
             "UPDATE materials SET "
             + ",".join(f"{key}=?" for key in payload)
-            + " WHERE id=?",
+            + " WHERE id=? AND deleted_at IS NULL",
             [*payload.values(), material_id],
         )
         if cursor.rowcount == 0:
@@ -195,16 +216,68 @@ def update_material(material_id, values):
 
 def delete_material(material_id):
     with connection() as db:
-        if db.execute("DELETE FROM materials WHERE id=?", (material_id,)).rowcount == 0:
+        if (
+            db.execute(
+                "UPDATE materials SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL",
+                (now(), now(), material_id),
+            ).rowcount
+            == 0
+        ):
             raise KeyError("找不到指定材料")
-        audit(db, "删除材料", material_id, "原始文件与分析历史保留")
+        audit(db, "移入回收站", material_id, "原始文件与分析历史保留，可恢复")
+
+
+def trash():
+    with connection() as db:
+        return [
+            decode(row)
+            for row in db.execute(
+                "SELECT * FROM materials WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+            )
+        ]
+
+
+def restore_material(material_id):
+    with connection() as db:
+        if not db.execute(
+            "UPDATE materials SET deleted_at=NULL,updated_at=? WHERE id=? AND deleted_at IS NOT NULL",
+            (now(), material_id),
+        ).rowcount:
+            raise KeyError("找不到回收站材料")
+        audit(db, "恢复材料", material_id)
+    return get_material(material_id)
+
+
+def purge_material(material_id, confirmation):
+    if confirmation != material_id:
+        raise ValueError("永久删除前必须输入完整材料编号")
+    with connection() as db:
+        if not db.execute(
+            "DELETE FROM materials WHERE id=? AND deleted_at IS NOT NULL",
+            (material_id,),
+        ).rowcount:
+            raise KeyError("找不到回收站材料")
+        audit(db, "永久删除材料", material_id, "原始文件和分析快照保留；不级联删除")
+
+
+def original_references(db):
+    references = set()
+    for row in db.execute(
+        "SELECT source_hash FROM materials WHERE source_hash IS NOT NULL"
+    ):
+        references.add(row[0])
+    # Keep every hash appearing in an analysis snapshot, including derived records.
+    for row in db.execute("SELECT parameters,result FROM analyses"):
+        for value in row:
+            references.update(re.findall(r"[a-f0-9]{64}", value))
+    return references
 
 
 def projects():
     with connection() as db:
         rows = db.execute(
             "SELECT p.*,count(m.id) AS material_count FROM projects p "
-            "LEFT JOIN materials m ON m.project_id=p.id GROUP BY p.id "
+            "LEFT JOIN materials m ON m.project_id=p.id AND m.deleted_at IS NULL GROUP BY p.id "
             "ORDER BY p.created_at,p.id"
         ).fetchall()
     return [dict(row) for row in rows]

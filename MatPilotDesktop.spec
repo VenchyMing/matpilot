@@ -39,5 +39,5 @@ collection = COLLECT(gui, cli, analysis.binaries, analysis.datas,
 if sys.platform == 'darwin':
     app = BUNDLE(collection, name='MatPilot.app',
                  bundle_identifier='org.matpilot.desktop',
-                 info_plist={'CFBundleShortVersionString': '1.4.0',
+                 info_plist={'CFBundleShortVersionString': '1.5.0',
                              'NSHighResolutionCapable': True})

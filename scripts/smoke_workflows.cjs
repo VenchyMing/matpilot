@@ -4,7 +4,7 @@ const assert = require("assert/strict");
 const fs = require("fs");
 const path = require("path");
 const base = process.env.MATPILOT_TEST_URL || "http://127.0.0.1:8775";
-const output = path.resolve(__dirname, "../docs/images/v1.4");
+const output = process.env.MATPILOT_SCREENSHOTS ? path.resolve(process.env.MATPILOT_SCREENSHOTS) : path.resolve(__dirname, "../docs/images/v1.4");
 
 (async () => {
   fs.mkdirSync(output, { recursive: true });

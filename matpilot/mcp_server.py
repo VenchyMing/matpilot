@@ -2,7 +2,7 @@
 
 from fastmcp import FastMCP
 
-from . import services, store
+from . import services, store, assistant, jobs
 
 mcp = FastMCP("MatPilot")
 
@@ -39,8 +39,8 @@ def convert_structure(material_id: str, fmt: str = "cif") -> dict:
 def calculate_xrd(
     material_id: str, wavelength: str = "CuKa", low: float = 10, high: float = 90
 ) -> dict:
-    """Calculate ideal powder XRD and persist the analysis; not experimental fitting."""
-    return services.call_tool(
+    """Request ideal XRD; requires approval in MatPilot research assistant before calculation."""
+    return assistant.request_tool(
         "calculate_xrd",
         {
             "material_id": material_id,
@@ -65,19 +65,30 @@ def search_materials_project(formula: str) -> list:
 
 def run():
     store.initialize()
-    mcp.run(transport="stdio", show_banner=False)
+    try:
+        mcp.run(transport="stdio", show_banner=False)
+    finally:
+        jobs.stop_all()
 
 
 @mcp.tool
 def build_crystal(parameters: dict) -> dict:
     """Build an ordered crystal from cell/spacegroup/sites. Preview unless save=true."""
-    return services.call_tool("build_crystal", parameters)
+    return (
+        assistant.request_tool("build_crystal", parameters)
+        if parameters.get("save")
+        else services.call_tool("build_crystal", parameters)
+    )
 
 
 @mcp.tool
 def edit_crystal(parameters: dict) -> dict:
     """Edit sites, vacancies, cell or slab. 1-based indices. Save creates a new material."""
-    return services.call_tool("edit_crystal", parameters)
+    return (
+        assistant.request_tool("edit_crystal", parameters)
+        if parameters.get("save")
+        else services.call_tool("edit_crystal", parameters)
+    )
 
 
 @mcp.tool
@@ -91,4 +102,55 @@ def measure_geometry(material_id: str, indices: list[int]) -> dict:
 @mcp.tool
 def generate_calculation_inputs(parameters: dict) -> dict:
     """Create VASP/QE/LAMMPS input drafts and provenance. Does not execute an engine."""
-    return services.call_tool("generate_calculation_inputs", parameters)
+    return assistant.request_tool("generate_calculation_inputs", parameters)
+
+
+@mcp.tool
+def fit_xrd(analysis_id: str, parameters: dict) -> dict:
+    """Request fixed-relative-intensity XRD profile fitting. Requires desktop approval and wavelength confirmation."""
+    return assistant.request_tool("fit_xrd", {**parameters, "analysis_id": analysis_id})
+
+
+@mcp.tool
+def submit_lammps_job(
+    material_id: str,
+    reference_analysis_id: str,
+    task: str = "relax",
+    steps: int = 500,
+    timeout: int = 60,
+) -> dict:
+    """Request a queued LAMMPS job using a previous run's potential. No arbitrary commands; requires desktop approval."""
+    return assistant.request_tool(
+        "start_lammps",
+        {
+            "material_id": material_id,
+            "reference_analysis_id": reference_analysis_id,
+            "task": task,
+            "steps": steps,
+            "timeout": timeout,
+        },
+    )
+
+
+@mcp.tool
+def get_task_status(analysis_id: str) -> dict:
+    """Read status and bounded results from a LAMMPS job; queued jobs survive as interrupted records after restart."""
+    return assistant.compact(jobs.get(analysis_id))
+
+
+@mcp.tool
+def get_analysis_result(analysis_id: str) -> dict:
+    """Read an existing analysis with large arrays summarized; not a new calculation."""
+    return assistant.compact(store.analysis(analysis_id))
+
+
+@mcp.tool
+def get_approval_status(request_id: str) -> dict:
+    """Read a request's approval status and resulting record IDs. Does not grant approval."""
+    record = assistant.get(request_id)
+    return {
+        "request_id": request_id,
+        "status": record["status"],
+        "results": record["results"],
+        "error": record.get("error"),
+    }

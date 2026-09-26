@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from typing import Literal
 
 import numpy as np
@@ -20,11 +21,14 @@ from ase.io import read, write
 from pydantic import Field
 from pymatgen.io.ase import AseAtomsAdaptor
 
-from . import __version__, modeling, science, store
+from . import __version__, modeling, science, store, migrations
 from .models import StrictModel
 
 _lock = threading.RLock()
 _active = {}
+_dispatcher = None
+_shutdown = threading.Event()
+_owns_dispatcher = False
 TERMINAL = {"completed", "unconverged", "failed", "cancelled", "timeout", "interrupted"}
 
 
@@ -33,6 +37,9 @@ class EngineConfig(StrictModel):
 
 
 class JobInput(StrictModel):
+    idempotency_key: str = Field(
+        default="", max_length=100, pattern=r"^[A-Za-z0-9_-]*$"
+    )
     material_id: str
     task: Literal["static", "relax"] = "relax"
     potential_text: str = Field(min_length=20, max_length=8000000)
@@ -81,7 +88,9 @@ def configure(payload):
     if os.name == "nt" and path.suffix.lower() != ".exe":
         raise ValueError("Windows 引擎必须为 .exe 文件")
     with _lock, store.connection() as db:
-        if _active:
+        if db.execute(
+            "SELECT 1 FROM analyses WHERE kind='LAMMPS' AND json_extract(result,'$.status') IN ('running','queued') LIMIT 1"
+        ).fetchone():
             raise ValueError("任务运行期间不能更换引擎")
         db.execute(
             "INSERT OR REPLACE INTO settings VALUES('lammps_executable',?)",
@@ -155,6 +164,8 @@ def recent():
 
 
 def recover():
+    if not _owns_dispatcher:
+        return
     with _lock, store.connection() as db:
         for row in db.execute(
             "SELECT id,result FROM analyses WHERE kind='LAMMPS'"
@@ -174,19 +185,144 @@ def recover():
 
 def cancel(job_id):
     with _lock:
-        get(job_id)
+        result = get(job_id)
+        with store.connection() as db:
+            db.execute(
+                "UPDATE job_submissions SET cancel_requested=1 WHERE analysis_id=?",
+                (job_id,),
+            )
+            if result["status"] == "queued":
+                result.update(
+                    status="cancelled",
+                    diagnostic="排队任务已取消，未执行引擎",
+                    finished_at=store.now(),
+                )
+                db.execute(
+                    "UPDATE analyses SET result=? WHERE id=? AND json_extract(result,'$.status')='queued'",
+                    (json.dumps(result, ensure_ascii=False), job_id),
+                )
         if job_id in _active:
             _active[job_id][0].set()
     return get(job_id)
 
 
 def stop_all():
+    _shutdown.set()
     with _lock:
         active = list(_active.values())
         for event, _ in active:
             event.set()
     for _, thread in active:
         thread.join(timeout=10)
+    if _dispatcher:
+        _dispatcher.join(timeout=12)
+
+
+def start_dispatcher():
+    global _dispatcher
+    with _lock:
+        if _dispatcher and _dispatcher.is_alive():
+            return
+        _shutdown.clear()
+        ready = threading.Event()
+        _dispatcher = threading.Thread(target=_dispatch, args=(ready,), daemon=True)
+        _dispatcher.start()
+    if not ready.wait(10):
+        raise ValueError("任务队列初始化超时")
+
+
+def owns_dispatcher():
+    return _owns_dispatcher
+
+
+def _dispatch(ready):
+    global _owns_dispatcher
+    try:
+        with migrations.migration_lock(store.data_dir(), ".execution.lock", timeout=0):
+            _owns_dispatcher = True
+            recover()
+            ready.set()
+            while not _shutdown.is_set():
+                with _lock:
+                    if not _active:
+                        _launch_next()
+                _shutdown.wait(0.1)
+            while _active:
+                with _lock:
+                    for event, _ in _active.values():
+                        event.set()
+                time.sleep(0.1)
+            recover()
+    except (ValueError, OSError):
+        # Another process owns this data directory; its worker consumes our queue.
+        ready.set()
+    finally:
+        _owns_dispatcher = False
+        ready.set()
+
+
+def _launch_next():
+    with store.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT * FROM analyses WHERE kind='LAMMPS' AND json_extract(result,'$.status')='queued' ORDER BY rowid LIMIT 1"
+        ).fetchone()
+        if not row:
+            return
+        result = json.loads(row["result"])
+        result.update(
+            status="running", started_at=store.now(), diagnostic="正在启动引擎"
+        )
+        db.execute(
+            "UPDATE analyses SET result=? WHERE id=?",
+            (json.dumps(result, ensure_ascii=False), row["id"]),
+        )
+    job_id = row["id"]
+    params = json.loads(row["parameters"])
+    try:
+        engine = params["executable"]
+        if (
+            hashlib.sha256(Path(engine).read_bytes()).hexdigest()
+            != params["executable_sha256"]
+        ):
+            raise ValueError("排队后引擎文件已改变，请重新提交")
+        raw = (store.data_dir() / "originals" / params["potential_sha256"]).read_bytes()
+        text = raw.decode("utf-8").replace("\r\n", "\n")
+        if (
+            hashlib.sha256(raw).hexdigest() != params["potential_sha256"]
+            and hashlib.sha256(text.encode()).hexdigest() != params["potential_sha256"]
+        ):
+            raise ValueError("势文件校验失败")
+        payload = JobInput(
+            **{
+                key: value
+                for key, value in params.items()
+                if key in JobInput.model_fields
+            },
+            potential_text=text,
+        )
+        event = threading.Event()
+        thread = threading.Thread(
+            target=_worker,
+            args=(job_id, payload, engine, params["elements"], result, event),
+            daemon=True,
+        )
+        _active[job_id] = (event, thread)
+        thread.start()
+    except Exception as exc:
+        result.update(
+            status="failed", diagnostic=str(exc)[:1000], finished_at=store.now()
+        )
+        update(job_id, result)
+
+
+def cancellation_requested(job_id):
+    with store.connection() as db:
+        row = db.execute(
+            "SELECT cancel_requested FROM job_submissions WHERE analysis_id=?",
+            (job_id,),
+        ).fetchone()
+    return bool(row and row[0])
 
 
 def prepare(payload, parent):
@@ -233,15 +369,28 @@ def prepare(payload, parent):
 
 
 def start(payload):
+    start_dispatcher()
+    request_hash = hashlib.sha256(
+        json.dumps(
+            payload.model_dump(exclude={"idempotency_key"}), sort_keys=True
+        ).encode()
+    ).hexdigest()
+    key = payload.idempotency_key or uuid.uuid4().hex
     with _lock:
-        if _active:
-            raise ValueError("已有 LAMMPS 任务在运行，请等待完成或取消")
+        with store.connection() as db:
+            existing = db.execute(
+                "SELECT * FROM job_submissions WHERE idempotency_key=?", (key,)
+            ).fetchone()
+        if existing:
+            if existing["request_hash"] != request_hash:
+                raise ValueError("同一提交编号不能使用不同参数")
+            return get(existing["analysis_id"])
         engine = executable()
         parent = store.get_material(payload.material_id)
         elements, files = prepare(payload, parent)
         potential_hash = hashlib.sha256(payload.potential_text.encode()).hexdigest()
-        (store.data_dir() / "originals" / potential_hash).write_text(
-            payload.potential_text, encoding="utf-8"
+        (store.data_dir() / "originals" / potential_hash).write_bytes(
+            payload.potential_text.encode("utf-8")
         )
         params = payload.model_dump(exclude={"potential_text"})
         params.update(
@@ -254,33 +403,52 @@ def start(payload):
             elements=elements,
         )
         result = {
-            "status": "running",
+            "status": "queued",
             "task": payload.task,
             "material_id": parent["id"],
             "formula": parent["formula"],
-            "started_at": store.now(),
+            "queued_at": store.now(),
             "log": "",
             "files": files,
             "trajectory": [],
             "executed": False,
-            "diagnostic": "正在启动引擎",
+            "diagnostic": "等待串行任务队列",
             "potential_sha256": potential_hash,
         }
-        job_id = store.save_analysis(
-            "LAMMPS",
-            parent["formula"] + " / " + payload.task,
-            parent["id"],
-            params,
-            result,
-        )
-        event = threading.Event()
-        thread = threading.Thread(
-            target=_worker,
-            args=(job_id, payload, engine, elements, result, event),
-            daemon=True,
-        )
-        _active[job_id] = (event, thread)
-        thread.start()
+        job_id = "RUN-" + uuid.uuid4().hex[:10].upper()
+        with store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT * FROM job_submissions WHERE idempotency_key=?", (key,)
+            ).fetchone()
+            if existing:
+                if existing["request_hash"] != request_hash:
+                    raise ValueError("同一提交编号不能使用不同参数")
+                return get(existing["analysis_id"])
+            if (
+                db.execute(
+                    "SELECT count(*) FROM analyses WHERE kind='LAMMPS' AND json_extract(result,'$.status')='queued'"
+                ).fetchone()[0]
+                >= 20
+            ):
+                raise ValueError("最多允许 20 个排队任务")
+            db.execute(
+                "INSERT INTO analyses VALUES(?,?,?,?,?,?,?)",
+                (
+                    job_id,
+                    "LAMMPS",
+                    parent["formula"] + " / " + payload.task,
+                    parent["id"],
+                    json.dumps(params),
+                    json.dumps(result, ensure_ascii=False),
+                    store.now(),
+                ),
+            )
+            db.execute(
+                "INSERT INTO job_submissions(idempotency_key,request_hash,analysis_id) VALUES(?,?,?)",
+                (key, request_hash, job_id),
+            )
+            store.audit(db, "提交计算任务", job_id, "LAMMPS / queued")
         return {**result, "analysis_id": job_id}
 
 
@@ -342,6 +510,8 @@ def _worker(job_id, payload, engine, elements, result, event):
                 )
                 result["executed"] = True
                 while process.poll() is None:
+                    if cancellation_requested(job_id):
+                        event.set()
                     size = log_path.stat().st_size
                     if (
                         event.is_set()

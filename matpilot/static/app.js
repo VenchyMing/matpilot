@@ -2,6 +2,8 @@ import { renderStructure, elementColor } from "./viewer.js";
 import { createResearchPages } from "./research.js";
 import { createImportPage } from "./importer.js";
 import { createModelingPage } from "./modeling.js";
+import { createDataSafety } from "./data-safety.js";
+import { createAssistant } from "./assistant.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -56,6 +58,7 @@ const navigation = [
       ["mechanical", "力学性能", "gauge"],
       ["compare", "材料对比", "columns-3"],
       ["analyses", "分析记录", "history"],
+      ["assistant", "研究助手", "messages-square"],
     ],
   ],
   [
@@ -64,7 +67,10 @@ const navigation = [
       ["query", "高级检索", "search-code"],
       ["mp", "Materials Project", "globe-2"],
       ["mcp", "MCP 工具", "plug"],
+      ["ai-config", "模型连接", "key-round"],
+      ["ai-audit", "AI 调用审计", "shield-check"],
       ["events", "操作日志", "list-checks"],
+      ["trash", "回收站", "trash-2"],
       ["settings", "系统与备份", "settings-2"],
     ],
   ],
@@ -738,12 +744,12 @@ ${escape(record.notes)}</textarea
   });
   bind("#delete-record", "click", () => {
     const dialog = $("#dialog");
-    dialog.innerHTML = /* HTML */ `<h2>删除 ${escape(record.name)}</h2>
-      <p>将移除材料记录，保留原始文件和分析历史。</p>
+    dialog.innerHTML = /* HTML */ `<h2>移入回收站：${escape(record.name)}</h2>
+      <p>材料可在回收站恢复，原始文件和分析历史保留。</p>
       <div class="actions">
         ${button("cancel-delete", "取消", "x")}${button(
           "confirm-delete",
-          "确认删除",
+          "移入回收站",
           "trash-2",
         )}
       </div>`;
@@ -1558,8 +1564,10 @@ async function settingsPage() {
         ["原始文件", "originals/"],
         ["备份清单", "manifest.json"],
       ]) +
-        '<div class="notice">备份包含研究项目、材料记录、分析结果和原始文件。恢复前请关闭程序，并保留当前数据目录副本。</div>',
-    );
+        '<div class="notice">备份包含回收站、分析快照和原始文件。恢复到独立目录，不覆盖当前工作区。</div>',
+    ) +
+    dataSafety.recoveryMarkup();
+  dataSafety.bindRecovery();
   bind("#backup", "click", () => {
     toast("正在生成备份");
     return downloadUrl("matpilot-backup.zip", "/api/backup");
@@ -1631,6 +1639,8 @@ const ui = {
 const research = createResearchPages(ui);
 const batchImportPage = createImportPage(ui);
 const modeling = createModelingPage(ui);
+const dataSafety = createDataSafety(ui);
+const assistant = createAssistant(ui);
 const pages = {
   overview,
   materials: materialsPage,
@@ -1650,6 +1660,10 @@ const pages = {
   mcp: mcpPage,
   events: eventsPage,
   settings: settingsPage,
+  trash: dataSafety.trashPage,
+  assistant: assistant.page,
+  "ai-config": assistant.configPage,
+  "ai-audit": assistant.auditPage,
   report: reportPage,
 };
 

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from matpilot import science, services, store
+from matpilot import science, services, store, migrations
 from matpilot.server import app
 
 
@@ -208,7 +208,7 @@ def test_backup_consistent(client, silicon, tmp_path):
     response = client.get("/api/backup")
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-        assert manifest["schema"] == 1
+        assert manifest["schema"] == migrations.SCHEMA_VERSION
         backup = tmp_path / "backup.sqlite3"
         backup.write_bytes(archive.read("materials.sqlite3"))
     with sqlite3.connect(backup) as db:
@@ -250,7 +250,13 @@ def test_actual_mcp_client(client, silicon):
     async def exercise():
         async with Client(mcp) as connection:
             tools = await connection.list_tools()
-            assert {"analyze_structure", "build_crystal", "edit_crystal", "measure_geometry", "generate_calculation_inputs"} <= {tool.name for tool in tools}
+            assert {
+                "analyze_structure",
+                "build_crystal",
+                "edit_crystal",
+                "measure_geometry",
+                "generate_calculation_inputs",
+            } <= {tool.name for tool in tools}
             result = await connection.call_tool(
                 "analyze_structure", {"material_id": silicon["id"]}
             )

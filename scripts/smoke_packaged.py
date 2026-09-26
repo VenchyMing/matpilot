@@ -48,7 +48,7 @@ def main():
                         time.sleep(0.5)
                     else:
                         raise RuntimeError("Packaged API startup timed out")
-                    assert client.get("/api/health").json()["version"] == "1.4.0"
+                    assert client.get("/api/health").json()["version"] == "1.5.0"
                     assert client.get("/").status_code == 200
                     assert client.post("/api/demo").status_code == 200
                     silicon = client.get("/api/materials?query=Si").json()["items"][0]
@@ -75,7 +75,7 @@ def main():
                         job_id = job_response.json()["analysis_id"]
                         for _ in range(150):
                             job = client.get("/api/jobs/" + job_id).json()
-                            if job["status"] != "running":
+                            if job["status"] not in {"running", "queued"}:
                                 break
                             time.sleep(0.5)
                         assert job["status"] == "completed", job
@@ -94,13 +94,22 @@ def main():
                     backup = client.get("/api/backup")
                     with zipfile.ZipFile(io.BytesIO(backup.content)) as archive:
                         assert "materials.sqlite3" in archive.namelist()
+                    inspected = client.post("/api/backup/inspect", files={"file":("backup.zip",backup.content)})
+                    assert inspected.status_code == 200, inspected.text
+                    assert inspected.json()["schema"] == 4
+                    assert client.delete('/api/materials/'+silicon['id']).status_code == 200
+                    assert client.get('/api/materials/'+silicon['id']).status_code == 404
+                    assert client.post(f"/api/trash/{silicon['id']}/restore").status_code == 200
+                    assert client.get('/api/ai/config').json()['key_present'] is False
+                    requested = client.post('/api/ai/sessions',json={'material_ids':[silicon['id']]})
+                    assert requested.status_code == 200, requested.text
                     command = client.get("/api/mcp-config").json()["mcpServers"]["matpilot"]["command"]
                     assert Path(command) == executable
 
                     async def check_mcp():
                         transport = StdioTransport(str(executable), ["--mcp", "--data", directory])
                         async with Client(transport, timeout=60) as mcp:
-                            assert len(await mcp.list_tools()) == 11
+                            assert len(await mcp.list_tools()) == 16
                             result = await mcp.call_tool("search_local_materials", {"query": "Si"})
                             assert result.data["total"] == 1
 
@@ -116,7 +125,8 @@ def main():
               "exports": True, "backup": True, "mcp_stdio": True, "shutdown": True,
               "demo_workflow": True, "svg_export": True, "tensile": True,
               "modeling": True, "input_packages": True, "emt": True, "xrd_profile_fit": True,
-              "lammps_real": bool(os.environ.get("MATPILOT_TEST_POTENTIAL"))}
+              "lammps_real": bool(os.environ.get("MATPILOT_TEST_POTENTIAL")),
+              "schema":4,"backup_checksums":True,"trash_restore":True,"assistant_session":True,"mcp_tools":16}
     (args.release / "smoke-results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
 

@@ -1183,3 +1183,68 @@ dialog::backdrop {
     height: 280px;
   }
 }
+.ai-workspace {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 24px;
+}
+.ai-scope,
+.ai-conversation {
+  min-width: 0;
+}
+.ai-text,
+.ai-payload,
+.ai-scope-summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.ai-payload {
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ai-text {
+  font: inherit;
+  line-height: 1.7;
+}
+.ai-checks {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0;
+}
+.ai-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-checks input {
+  width: auto;
+}
+.ai-history {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  max-height: 400px;
+  overflow: auto;
+}
+.ai-history a {
+  overflow-wrap: anywhere;
+}
+.ai-history small {
+  display: block;
+}
+#ai-question {
+  width: 100%;
+  resize: vertical;
+}
+#restore-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 820px) {
+  .ai-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

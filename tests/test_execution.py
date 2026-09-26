@@ -185,8 +185,10 @@ def test_job_lifecycle(client, monkeypatch, action, expected):
     if action == "cancel":
         jobs.cancel(result["analysis_id"])
     elif action == "timeout":
-        with pytest.raises(ValueError, match="已有"):
-            jobs.start(payload)
+        queued = jobs.start(payload)
+        assert queued["analysis_id"] != result["analysis_id"]
+        assert queued["status"] == "queued"
+        assert jobs.cancel(queued["analysis_id"])["status"] == "cancelled"
     final = wait_job(result["analysis_id"])
     assert final["status"] == expected
     assert "structure" not in final

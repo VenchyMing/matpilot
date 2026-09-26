@@ -17,6 +17,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -31,6 +32,10 @@ from . import (
     services,
     store,
     xrd_fit,
+    backups,
+    migrations,
+    providers,
+    assistant,
 )
 from .runtime import mcp_command
 
@@ -38,7 +43,9 @@ from .runtime import mcp_command
 @asynccontextmanager
 async def lifespan(app):
     store.initialize()
-    jobs.recover()
+    jobs.start_dispatcher()
+    if jobs.owns_dispatcher():
+        assistant.recover()
     yield
     jobs.stop_all()
 
@@ -76,8 +83,71 @@ async def invalid(request, exc):
 
 
 @app.exception_handler(ValidationError)
+@app.exception_handler(RequestValidationError)
 async def invalid_tool(request, exc):
-    return JSONResponse({"detail": str(exc)[:1200]}, status_code=422)
+    return JSONResponse(
+        {"detail": "参数验证失败，请检查字段类型、范围和必填项"}, status_code=422
+    )
+
+
+@app.get("/api/ai/config")
+def ai_config():
+    return providers.public()
+
+
+@app.post("/api/ai/config")
+def save_ai_config(payload: providers.ConfigInput):
+    return providers.save(payload)
+
+
+@app.delete("/api/ai/key")
+def forget_ai_key():
+    return providers.delete_key()
+
+
+@app.post("/api/ai/models")
+def ai_models():
+    return providers.models()
+
+
+@app.post("/api/ai/test")
+def test_ai_connection():
+    return providers.test_connection()
+
+
+@app.get("/api/ai/sessions")
+def assistant_sessions():
+    return assistant.recent()
+
+
+@app.post("/api/ai/sessions")
+def create_assistant_session(payload: assistant.Scope):
+    return assistant.create(payload)
+
+
+@app.get("/api/ai/sessions/{session_id}")
+def assistant_session(session_id: str):
+    return assistant.get(session_id)
+
+
+@app.post("/api/ai/sessions/{session_id}/draft")
+def assistant_draft(session_id: str, payload: assistant.Draft):
+    return assistant.draft(session_id, payload)
+
+
+@app.post("/api/ai/sessions/{session_id}/send")
+def assistant_send(session_id: str, payload: assistant.Confirmation):
+    return assistant.send(session_id, payload)
+
+
+@app.post("/api/ai/sessions/{session_id}/approve")
+def assistant_approve(session_id: str, payload: assistant.Approval):
+    return assistant.approve(session_id, payload)
+
+
+@app.get("/api/ai/audit")
+def assistant_audit():
+    return assistant.audits()
 
 
 @app.get("/api/health")
@@ -105,7 +175,7 @@ def status():
         "data_dir": str(store.data_dir()),
         "packages": {name: version(name) for name in packages},
         "mp_configured": bool(os.environ.get("MP_API_KEY")),
-        "schema_version": 1,
+        "schema_version": migrations.SCHEMA_VERSION,
     }
 
 
@@ -170,6 +240,34 @@ def edit_material(material_id: str, payload: models.MaterialPatch):
 def remove_material(material_id: str):
     store.delete_material(material_id)
     return {"deleted": material_id}
+
+
+@app.get("/api/trash")
+def trash():
+    return store.trash()
+
+
+@app.post("/api/trash/{material_id}/restore")
+def restore_material(material_id: str):
+    return store.restore_material(material_id)
+
+
+@app.post("/api/trash/{material_id}/purge")
+def purge_material(material_id: str, payload: dict):
+    store.purge_material(material_id, payload.get("confirmation"))
+    return {"purged": material_id, "originals_retained": True}
+
+
+@app.post("/api/backup/inspect")
+async def inspect_backup(file: UploadFile = File(...)):
+    return backups.inspect(await file.read(backups.MAX_ARCHIVE + 1))
+
+
+@app.post("/api/backup/restore")
+async def restore_backup(file: UploadFile = File(...), confirmed: bool = Form(False)):
+    if not confirmed:
+        raise ValueError("请先校验并确认恢复到新目录")
+    return backups.restore(await file.read(backups.MAX_ARCHIVE + 1))
 
 
 def download(content, filename, media_type="application/octet-stream"):
@@ -496,25 +594,7 @@ def report(material_id: str):
 
 @app.get("/api/backup")
 def backup():
-    with tempfile.TemporaryDirectory() as tmp:
-        target = Path(tmp) / "materials.sqlite3"
-        with store.connection() as source, closing(
-            sqlite3.connect(target)
-        ) as destination:
-            source.backup(destination)
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.write(target, "materials.sqlite3")
-            for item in (store.data_dir() / "originals").iterdir():
-                if item.is_file():
-                    archive.write(item, "originals/" + item.name)
-            archive.writestr(
-                "manifest.json",
-                json.dumps(
-                    {"version": __version__, "schema": 1, "created_at": store.now()}
-                ),
-            )
-        return download(output.getvalue(), "matpilot-backup.zip", "application/zip")
+    return download(backups.create(), "matpilot-backup.zip", "application/zip")
 
 
 STATIC = Path(__file__).parent / "static"

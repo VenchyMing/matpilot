@@ -1,0 +1,9 @@
+{
+  "provider": "synthetic HTTP fixture, NOT a real model",
+  "requests": 3,
+  "desktop": "1440x1000",
+  "mobile": "390x844",
+  "analysis_id": "RUN-7A19B04129",
+  "browser_errors": [],
+  "assistantUrl": "http://127.0.0.1:8779/#/assistant/CHAT-013126CB6F90"
+}
