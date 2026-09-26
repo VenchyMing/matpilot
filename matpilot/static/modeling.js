@@ -1,6 +1,8 @@
 import { renderStructure } from "./viewer.js";
+import { createJobPanel } from "./jobs.js";
 
 export function createModelingPage(ui) {
+  const jobs = createJobPanel(ui);
   const {
     $,
     main,
@@ -44,6 +46,7 @@ export function createModelingPage(ui) {
   const triple = (prefix) => [0, 1, 2].map((i) => value(prefix + i));
 
   function renderRun(result, target) {
+    if (result.status && result.task) return jobs.show(result, target);
     const host = $("#" + target);
     if (result.manifest) {
       host.innerHTML =
@@ -135,6 +138,7 @@ export function createModelingPage(ui) {
         ["cell", "晶胞与表面"],
         ["relax", "本地弛豫"],
         ["inputs", "计算输入"],
+        ["engine", "LAMMPS 任务"],
       ]
         .map(
           ([key, label]) =>
@@ -245,6 +249,8 @@ export function createModelingPage(ui) {
           ) +
           field("最大步数", input("relax-steps", 80, 1, 1, 150)) +
           button("relax-run", "运行并保存结果", "play", true);
+      } else if (tab === "engine") {
+        content = '<div id="engine-panel">正在读取引擎配置…</div>';
       } else {
         content =
           field(
@@ -263,9 +269,12 @@ export function createModelingPage(ui) {
       if (["build", "edit", "cell"].includes(tab))
         content += `<div class="actions">${button("model-preview", "预览模型", "box", true)}${button("model-save", "保存新材料", "save")}</div>`;
       $("#model-controls").innerHTML = content;
+      if (tab === "engine")
+        jobs.mount(record.id, "engine-panel").catch((e) => toast(e.message));
       if ($("#model-save")) $("#model-save").disabled = true;
-      $("#model-controls").oninput = invalidate;
-      $("#model-controls").onchange = invalidate;
+      $("#model-controls").oninput = tab === "engine" ? null : invalidate;
+      $("#model-controls").onchange = tab === "engine" ? null : invalidate;
+      if (tab === "engine") $("#model-feedback").textContent = "";
       if (tab === "build") {
         bind("#build-add", "click", () => {
           if (document.querySelectorAll(".model-atom-row").length >= 64)

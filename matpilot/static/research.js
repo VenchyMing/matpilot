@@ -51,6 +51,7 @@ export function createResearchPages(ui) {
   }
 
   function drawXrd(result, target = "xrd-result") {
+    if (result.fit) return drawFit(result, target);
     const experiment = result.experiment;
     const label =
       experiment?.source === "synthetic"
@@ -138,6 +139,86 @@ export function createResearchPages(ui) {
     return chart;
   }
 
+  function drawFit(result, target) {
+    const fit = result.fit;
+    document.getElementById(target).innerHTML =
+      `<div class="section-header"><h2>${escape(result.formula)} 轮廓拟合</h2><span class="tag ${fit.converged ? "green" : "amber"}">${fit.converged ? "优化器收敛" : "未收敛"}</span></div>
+      <p>${result.experiment.source === "synthetic" ? "合成对比谱 · 非实测" : "导入实测谱"} · ${escape(result.experiment.name)} · ${escape(fit.shape)}</p>
+      <div class="measurement-metrics">${[
+        ["零点偏移 / °", fit.zero_shift_deg],
+        ["FWHM / °", fit.fwhm_deg],
+        ["Lorentz 比例", fit.lorentz_fraction],
+        ["Rp / %", fit.rp_percent],
+        ["Rwp（等权）/ %", fit.rwp_equal_weight_percent],
+        ["RMSE", fit.rmse],
+      ]
+        .map(
+          ([k, v]) =>
+            `<div><span>${k}</span><strong>${number(v, 4)}</strong></div>`,
+        )
+        .join("")}</div>
+      <div class="chart-area"><canvas id="xrd-chart"></canvas></div><div class="chart-area" style="height:180px"><canvas id="xrd-residual"></canvas></div>
+      ${plotExports(result.analysis_id)}${button("fit-csv", "导出拟合与残差", "download")}
+      ${fit.warnings.map((w) => `<p class="notice warning">${escape(w)}</p>`).join("")}`;
+    const series = (label, values, color) => ({
+      label,
+      data: fit.x.map((x, i) => ({ x, y: values[i] })),
+      borderColor: color,
+      borderWidth: 1.2,
+      pointRadius: 0,
+    });
+    const options = {
+      plugins: { legend: { display: true } },
+      scales: {
+        x: {
+          type: "linear",
+          min: fit.x[0],
+          max: fit.x.at(-1),
+          title: { display: true, text: "2θ (°)" },
+        },
+        y: { title: { display: true, text: "原始强度单位" } },
+      },
+    };
+    const chart = setupChart(
+      "xrd-chart",
+      "line",
+      {
+        datasets: [
+          series("观测", fit.observed, "#b35838"),
+          series("拟合", fit.calculated, "#087f6a"),
+          series("背景", fit.background, "#667788"),
+        ],
+      },
+      options,
+    );
+    const residual = setupChart(
+      "xrd-residual",
+      "line",
+      { datasets: [series("观测 − 拟合", fit.residual, "#426c9a")] },
+      options,
+    );
+    bindExports();
+    bind("#fit-csv", "click", () =>
+      exportRows(
+        "xrd-fit.csv",
+        ["two_theta_deg", "observed", "calculated", "background", "residual"],
+        fit.x.map((x, i) => [
+          x,
+          fit.observed[i],
+          fit.calculated[i],
+          fit.background[i],
+          fit.residual[i],
+        ]),
+      ),
+    );
+    return {
+      destroy() {
+        chart.destroy();
+        residual.destroy();
+      },
+    };
+  }
+
   async function xrdPage(id) {
     const generation = state.generation;
     if (!state.materials.length) {
@@ -188,7 +269,15 @@ export function createResearchPages(ui) {
           ) +
           `<div id="experiment-name" class="subline"></div><div class="actions compact-actions">${button("experiment-clear", "移除对比谱", "x")}</div>` +
           button("xrd-run", "计算并保存", "play", true) +
-          '<p class="subline">展宽采用恒定高斯 FWHM。未包含晶粒尺寸、微应变和织构；叠图不构成物相鉴定。</p>',
+          '<p class="subline">恒定高斯展宽；叠图不构成物相鉴定。</p>' +
+          `<details open><summary>单相轮廓拟合</summary>
+          ${field("峰形", '<select id="fit-shape"><option value="pseudo_voigt">pseudo-Voigt</option><option value="gaussian">Gaussian</option><option value="lorentzian">Lorentzian</option></select>')}
+          ${field("背景", '<select id="fit-background"><option value="linear">线性</option><option value="constant">常数</option></select>')}
+          ${field("初始偏移 / °", '<input id="fit-shift" type="number" value="0" step="0.01">')}
+          ${field("偏移边界 ±°", '<input id="fit-bound" type="number" value="0.5" min="0.01" max="2" step="0.1">')}
+          ${field("初始 FWHM / °", '<input id="fit-width" type="number" value="0.2" min="0.02" max="3" step="0.01">')}
+          <label><input id="fit-confirm" type="checkbox">已确认对比谱波长一致，横轴为 2θ（度）</label>
+          ${button("xrd-fit", "拟合并保存新记录", "chart-spline", true)}</details>`,
       )}
       <section class="section"><div id="xrd-status" role="status"></div><div id="xrd-result">
         <div class="empty"><div>尚未生成当前材料的衍射谱</div><button id="xrd-first-run" class="primary">${icon("play")}计算衍射谱</button></div></div></section></div>`;
@@ -198,6 +287,8 @@ export function createResearchPages(ui) {
           '<div class="notice warning">参数或对比谱已变更，下面保留上次结果。重新计算后可导出。</div>';
       $("#xrd-export").disabled = true;
       $("#xrd-to-spectrum").disabled = true;
+      $("#xrd-fit").disabled = true;
+      if ($("#fit-csv")) $("#fit-csv").disabled = true;
       document
         .querySelectorAll("[data-figure]")
         .forEach((el) => (el.disabled = true));
@@ -216,6 +307,7 @@ export function createResearchPages(ui) {
         `<div class="result-status">${icon("check")}已保存 <a href="#/analyses/${result.analysis_id}">${result.analysis_id}</a></div>`;
       $("#xrd-export").disabled = false;
       $("#xrd-to-spectrum").disabled = false;
+      $("#xrd-fit").disabled = !result.experiment;
       window.lucide?.createIcons();
     }
     invalidate();
@@ -232,6 +324,38 @@ export function createResearchPages(ui) {
       show({ ...saved.result, analysis_id: saved.id });
     }
     refreshExperiment();
+    bind("#xrd-fit", "click", async () => {
+      const sourceId = result.analysis_id;
+      const controls = [
+        ...document.querySelectorAll(
+          ".grid-tool input, .grid-tool select, .grid-tool button",
+        ),
+      ];
+      const disabled = controls.map((el) => el.disabled);
+      controls.forEach((el) => (el.disabled = true));
+      try {
+        const data = await api(`/analyses/${sourceId}/xrd-fit`, {
+          method: "POST",
+          body: {
+            shape: $("#fit-shape").value,
+            background: $("#fit-background").value,
+            initial_shift: Number($("#fit-shift").value),
+            max_shift: Number($("#fit-bound").value),
+            initial_fwhm: Number($("#fit-width").value),
+            wavelength_confirmed: $("#fit-confirm").checked,
+          },
+        });
+        if (state.generation !== generation) return;
+        show(data);
+        history.replaceState(
+          null,
+          "",
+          `#/xrd/${chosen}?analysis=${data.analysis_id}`,
+        );
+      } finally {
+        controls.forEach((el, i) => (el.disabled = disabled[i]));
+      }
+    });
     bind("#wavelength", "change", () => {
       $("#custom-wave").hidden = $("#wavelength").value !== "custom";
     });

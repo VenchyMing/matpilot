@@ -2,7 +2,7 @@
 
 本地优先的材料数据与智能工具平台，提供 Web 工作台、Windows 桌面应用，以及供 LLM 客户端调用的 MCP 工具。
 
-当前源码版本：**1.3.0**。macOS、Linux 的构建配置已提供，尚未实机验证。各版本验收情况见验证记录。
+当前源码版本：**1.4.0**。macOS、Linux 的构建配置已提供，尚未实机验证。各版本验收情况见验证记录。
 
 ![硅晶胞视图](docs/images/structure.png)
 
@@ -20,7 +20,11 @@
 - 单调拉伸 CSV 分析：弹性区间拟合、偏移屈服、抗拉强度和末端应变，保存原始数据与分析记录。
 - 晶体创建、原子编辑、空位/替位/间隙、标准晶胞、Miller 切面与周期几何测量。
 - 受限单元素金属的 ASE EMT 固定胞弛豫演示，保存能量/力轨迹和收敛状态。
-- VASP、Quantum ESPRESSO、LAMMPS EAM/alloy 输入草稿与 ZIP 导出；外部引擎尚未执行。
+- VASP、Quantum ESPRESSO、LAMMPS EAM/alloy 输入草稿与 ZIP 导出。
+- 本机 LAMMPS 外部进程运行：静态能量、固定胞最小化、取消/超时、日志、力收敛、末态结构回读与输入/输出档案。
+- XRD 单相固定强度轮廓拟合：Gaussian / Lorentzian / pseudo-Voigt、零点偏移、恒定峰宽、线性/常数背景、残差、等权 Rp/Rwp 与图表导出。不是 Rietveld 精修。
+
+V1.4 使用步骤与科学边界见 [工作流说明](docs/v1.4-guide.md)。LAMMPS 是独立外部软件，须自行安装并提供适用的 EAM/alloy 势文件；不执行任意用户脚本。
 
 Materials Project 查询需要网络连接和自己的 API 密钥。演示晶体、合成光谱不属于实验数据；软件不包含 DFT 引擎，也不会计算真实第一性原理带隙。
 

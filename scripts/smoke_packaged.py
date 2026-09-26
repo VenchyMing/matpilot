@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import io
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -47,7 +48,7 @@ def main():
                         time.sleep(0.5)
                     else:
                         raise RuntimeError("Packaged API startup timed out")
-                    assert client.get("/api/health").json()["version"] == "1.3.0"
+                    assert client.get("/api/health").json()["version"] == "1.4.0"
                     assert client.get("/").status_code == 200
                     assert client.post("/api/demo").status_code == 200
                     silicon = client.get("/api/materials?query=Si").json()["items"][0]
@@ -55,6 +56,10 @@ def main():
                     assert abs(peaks[0]["two_theta"] - 28.44) < 0.1
                     workflow = client.post("/api/demo/workflow").json()
                     assert workflow["experiment"]["source"] == "synthetic"
+                    fitted = client.post(f"/api/analyses/{workflow['analysis_id']}/xrd-fit", json={"wavelength_confirmed": True})
+                    assert fitted.status_code == 200, fitted.text
+                    assert fitted.json()["fit"]["converged"]
+                    assert client.get(f"/api/analyses/{fitted.json()['analysis_id']}/figure?fmt=svg").status_code == 200
                     assert client.get(f"/api/analyses/{workflow['analysis_id']}/figure?fmt=svg").status_code == 200
                     assert client.get(f"/api/analyses/{workflow['analysis_id']}/figure?fmt=png").content.startswith(b"\x89PNG")
                     tensile_text = client.get("/api/examples/tensile").json()["text"]
@@ -62,6 +67,21 @@ def main():
                     assert abs(tensile["modulus_gpa"] - 200) < 0.01
                     model = client.post("/api/model/build", json={"spacegroup":225,"sites":[{"element":"Cu","fractional":[0,0,0]}],"save":True}).json()
                     assert model["summary"]["nsites"] == 4
+                    if os.environ.get("MATPILOT_TEST_POTENTIAL"):
+                        job_response = client.post("/api/jobs", json={"material_id": model["material_id"],
+                            "potential_text": Path(os.environ["MATPILOT_TEST_POTENTIAL"]).read_text(),
+                            "potential_reference": "LAMMPS bundled Cu_mishin1.eam.alloy"})
+                        assert job_response.status_code == 200, job_response.text
+                        job_id = job_response.json()["analysis_id"]
+                        for _ in range(150):
+                            job = client.get("/api/jobs/" + job_id).json()
+                            if job["status"] != "running":
+                                break
+                            time.sleep(0.5)
+                        assert job["status"] == "completed", job
+                        assert job["executed"] and job["converged"]
+                        assert client.post(f"/api/jobs/{job_id}/save").status_code == 200
+                        assert client.get(f"/api/jobs/{job_id}/archive.zip").status_code == 200
                     for engine in ["vasp", "qe", "lammps"]:
                         inputs = client.post("/api/model/inputs", json={"material_id":model["material_id"],"engine":engine,"potential":"Cu.eam.alloy"})
                         assert inputs.status_code == 200, inputs.text
@@ -95,7 +115,8 @@ def main():
     report = {"platform": sys.platform, "api": True, "xrd": True,
               "exports": True, "backup": True, "mcp_stdio": True, "shutdown": True,
               "demo_workflow": True, "svg_export": True, "tensile": True,
-              "modeling": True, "input_packages": True, "emt": True}
+              "modeling": True, "input_packages": True, "emt": True, "xrd_profile_fit": True,
+              "lammps_real": bool(os.environ.get("MATPILOT_TEST_POTENTIAL"))}
     (args.release / "smoke-results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
 

@@ -1311,7 +1311,7 @@ async function analysesPage(id) {
     if (record.kind === "XRD") drawXrd(result, "analysis-chart");
     else if (record.kind === "拉伸")
       research.drawMechanical(result, "analysis-chart");
-    else if (["建模", "计算输入"].includes(record.kind))
+    else if (["建模", "计算输入", "LAMMPS"].includes(record.kind))
       modeling.renderRun(result, "analysis-chart");
     else if (record.kind === "光谱") drawSpectrum(result, "analysis-chart");
     else

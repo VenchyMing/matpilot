@@ -23,12 +23,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import (
     __version__,
     figures,
+    jobs,
     measurements,
     modeling,
     models,
     science,
     services,
     store,
+    xrd_fit,
 )
 from .runtime import mcp_command
 
@@ -36,7 +38,9 @@ from .runtime import mcp_command
 @asynccontextmanager
 async def lifespan(app):
     store.initialize()
+    jobs.recover()
     yield
+    jobs.stop_all()
 
 
 app = FastAPI(title="MatPilot", version=__version__, lifespan=lifespan)
@@ -322,6 +326,68 @@ def relax_crystal(payload: modeling.RelaxInput):
 @app.post("/api/model/inputs")
 def generate_inputs(payload: modeling.EngineInput):
     return modeling.input_package(payload)
+
+
+@app.get("/api/engine")
+def engine_status():
+    return jobs.engine_status()
+
+
+@app.post("/api/engine")
+def engine_config(payload: jobs.EngineConfig):
+    return jobs.configure(payload)
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    return jobs.recent()
+
+
+@app.post("/api/jobs")
+def start_job(payload: jobs.JobInput):
+    return jobs.start(payload)
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str):
+    return jobs.get(job_id)
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str):
+    return jobs.cancel(job_id)
+
+
+@app.post("/api/jobs/{job_id}/save")
+def save_job_structure(job_id: str):
+    return jobs.save_structure(job_id)
+
+
+@app.post("/api/analyses/{analysis_id}/xrd-fit")
+def fit_xrd(analysis_id: str, payload: xrd_fit.FitInput):
+    return xrd_fit.run(analysis_id, payload)
+
+
+@app.get("/api/jobs/{job_id}/archive.zip")
+def job_archive(job_id: str):
+    result = jobs.get(job_id)
+    if result["status"] not in jobs.TERMINAL:
+        raise ValueError("任务结束后才能导出完整档案")
+    record = store.analysis(job_id)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in result["files"].items():
+            archive.writestr(name, content)
+        archive.writestr("console.log", result["log"])
+        archive.writestr(
+            "record.json", json.dumps(record, ensure_ascii=False, indent=2)
+        )
+        potential = (
+            store.data_dir() / "originals" / record["parameters"]["potential_sha256"]
+        )
+        if potential.is_file():
+            archive.write(potential, "potential.eam.alloy")
+    return download(output.getvalue(), job_id + ".zip", "application/zip")
 
 
 @app.get("/api/analyses/{analysis_id}/inputs.zip")

@@ -25,7 +25,43 @@ def render(record, fmt="png", width=180, height=110, font_size=10, dpi=300):
         figure = Figure(figsize=(width / 25.4, height / 25.4), layout="constrained")
         FigureCanvasAgg(figure)
         ax = figure.subplots()
-        if record["kind"] == "XRD":
+        if record["kind"] == "XRD" and result.get("fit"):
+            figure.clear()
+            ax, residual = figure.subplots(
+                2, 1, sharex=True, gridspec_kw={"height_ratios": [3, 1]}
+            )
+            fit = result["fit"]
+            x = fit["x"]
+            ax.plot(x, fit["observed"], color="#b35838", lw=0.9, label="Observed")
+            ax.plot(x, fit["calculated"], color="#087f6a", lw=1, label="Fitted")
+            ax.plot(x, fit["background"], color="#667788", lw=0.7, label="Background")
+            for peak, position in zip(result["peaks"], fit["peak_positions_deg"]):
+                if peak["intensity"] >= 20:
+                    ax.annotate(
+                        peak["hkl"],
+                        (position, np.interp(position, x, fit["calculated"])),
+                        xytext=(0, 5),
+                        textcoords="offset points",
+                        ha="center",
+                        fontsize=max(6, font_size - 2),
+                    )
+            residual.plot(x, fit["residual"], color="#426c9a", lw=0.8)
+            residual.axhline(0, color="#777777", lw=0.5)
+            residual.set(xlabel=r"$2\theta$ (degrees)", ylabel="Obs - fit")
+            residual.tick_params(labelsize=font_size)
+            residual.spines[["top", "right"]].set_visible(False)
+            ax.set(ylabel="Intensity (input units)", xlim=(x[0], x[-1]))
+            ax.margins(y=0.18)
+            source = (
+                "Synthetic - not measured"
+                if result["experiment"]["source"] == "synthetic"
+                else "Measured"
+            )
+            ax.set_title(
+                f"{source}; fixed-intensity profile fit\nRp={fit['rp_percent']:.2f}%, Rwp(equal)={fit['rwp_equal_weight_percent']:.2f}%",
+                fontsize=font_size,
+            )
+        elif record["kind"] == "XRD":
             profile = result.get("profile")
             if profile:
                 ax.plot(
