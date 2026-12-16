@@ -135,3 +135,7 @@ Windows 依赖快照为 `requirements-lock-windows.txt`；跨平台安装使用 
 - [开发过程](DEVELOPMENT.md)
 
 本项目尚未选择项目级开源许可证。第三方组件保留各自许可证，见 `third-party-licenses/` 和 `matpilot/static/vendor/`。
+
+## 软件著作权登记
+
+“MatPilot 材料数据与智能工具平台软件”（简称 MatPilot）V1.5.0 已完成计算机软件著作权登记：登记号 2026SR1332805，证书号 软著登字第 18547086 号，著作权人 刘子杰，权利取得方式 原始取得，权利范围 全部权利，登记日期 2026-12-14。登记不改变上述许可状态。
