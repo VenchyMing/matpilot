@@ -508,6 +508,12 @@ def review_pack(analysis_id: str):
     )
 
 
+@app.post("/api/review-packs/import")
+async def import_analysis_review_pack(file: UploadFile = File(...)):
+    content = await file.read(repro.MAX_ARCHIVE + 1)
+    return repro.import_review_pack(content)
+
+
 @app.post("/api/analyses/{analysis_id}/reproduce")
 def reproduce_analysis(analysis_id: str):
     return repro.reproduce(analysis_id)

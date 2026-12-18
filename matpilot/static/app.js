@@ -1340,6 +1340,7 @@ async function analysesPage(id) {
         });
         out.innerHTML = `<h3>复现校验：${escape(check.status)}</h3>
           <p>对比数值 ${check.numeric_compared} 项 · 最大绝对偏差 ${check.max_abs_diff} · 最大相对偏差 ${check.max_rel_diff}</p>
+          ${check.version_check ? `<p>软件版本：${escape(check.version_check.recorded || "未记录")} → ${escape(check.version_check.current)} · ${escape(check.version_check.status)}</p>` : ""}
           ${check.diffs.length ? `<pre>${escape(JSON.stringify(check.diffs, null, 2))}</pre>` : ""}
           <p class="notice">${escape(check.note)}</p>
           <a href="#/analyses/${check.analysis_id}">查看复核记录 ${escape(check.analysis_id)} →</a>`;
@@ -1352,6 +1353,17 @@ async function analysesPage(id) {
   const records = await api("/analyses");
   main.innerHTML =
     header("分析记录", "最近 200 次计算结果与输入参数") +
+    section(
+      "跨机器复核",
+      field(
+        "复核包 ZIP（不超过 64 MB）",
+        '<input id="review-pack-file" type="file" accept=".zip,application/zip">',
+      ) +
+        '<div class="actions">' +
+        button("review-pack-import", "导入并复现", "shield-check", true) +
+        '</div><div id="review-pack-result" aria-live="polite"></div>' +
+        '<p class="subline">校验逐文件 SHA256，只使用包内参数与原始数据重算；原电脑的记录无需存在。</p>',
+    ) +
     section(
       "历史分析",
       records.length
@@ -1370,6 +1382,29 @@ async function analysesPage(id) {
           )
         : empty("暂无分析记录"),
     );
+  bind("#review-pack-import", "click", async () => {
+    const file = $("#review-pack-file").files[0];
+    if (!file) throw new Error("请选择复核包 ZIP");
+    if (file.size > 64 * 1024 * 1024) throw new Error("复核包不能超过 64 MB");
+    const out = $("#review-pack-result");
+    out.innerHTML = "<p>正在校验复核包并独立复算…</p>";
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const report = await api("/review-packs/import", {
+        method: "POST",
+        body: form,
+      });
+      const check = report.check;
+      out.innerHTML = `<div class="notice">完整性校验${escape(report.integrity)} · ${report.files_verified} 个文件 · 复现结果：${escape(check.status)}</div>
+        <p>软件版本：${escape(check.version_check.recorded || "未记录")} → ${escape(check.version_check.current)} · ${escape(check.version_check.status)}</p>
+        ${check.diffs.length ? `<pre>${escape(JSON.stringify(check.diffs, null, 2))}</pre>` : ""}
+        <p class="notice">${escape(check.note)}</p>
+        <div class="actions"><a href="#/analyses/${report.imported_analysis_id}">查看导入记录 →</a><a href="#/analyses/${check.analysis_id}">查看复核记录 →</a></div>`;
+    } catch (error) {
+      out.innerHTML = `<p class="notice">${escape(error.message)}</p>`;
+    }
+  });
 }
 
 async function mpPage() {

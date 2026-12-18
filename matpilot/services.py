@@ -124,7 +124,7 @@ def run_mechanical(
     result = measurements.tensile(text, **parameters)
     result.update(source_kind=source_kind, source_name=source_name)
     source_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    (store.data_dir() / "originals" / source_hash).write_text(text, encoding="utf-8")
+    (store.data_dir() / "originals" / source_hash).write_bytes(text.encode("utf-8"))
     result["analysis_id"] = store.save_analysis(
         "拉伸",
         name,
@@ -147,7 +147,7 @@ def run_spectrum(
     parent = store.analysis(parent_analysis_id) if parent_analysis_id else None
     result = science.spectrum(text, prominence, smooth, baseline)
     source_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    (store.data_dir() / "originals" / source_hash).write_text(text, encoding="utf-8")
+    (store.data_dir() / "originals" / source_hash).write_bytes(text.encode("utf-8"))
     result["analysis_id"] = store.save_analysis(
         "光谱",
         name,
