@@ -1306,13 +1306,16 @@ async function analysesPage(id) {
       header(
         escape(record.name),
         `${escape(record.id)} · ${time(record.created_at)}`,
-        button("analysis-export", "导出记录", "download"),
+        button("analysis-export", "导出记录", "download") +
+          button("analysis-pack", "复核包", "package") +
+          button("analysis-repro", "复现校验", "shield-check", true),
       ) +
       section(
         "运行参数",
         /* HTML */ `<pre>${escape(JSON.stringify(params, null, 2))}</pre>`,
       ) +
-      '<section id="analysis-chart" class="section"></section>';
+      '<section id="analysis-chart" class="section"></section>' +
+      '<section id="analysis-repro-out" class="section" style="display:none"></section>';
     const result = { ...record.result, analysis_id: record.id };
     if (record.kind === "XRD") drawXrd(result, "analysis-chart");
     else if (record.kind === "拉伸")
@@ -1324,6 +1327,26 @@ async function analysesPage(id) {
       $("#analysis-chart").innerHTML =
         `<pre>${escape(JSON.stringify(result, null, 2))}</pre>`;
     bind("#analysis-export", "click", () => downloadJson(id + ".json", record));
+    bind("#analysis-pack", "click", () =>
+      window.open("/api/analyses/" + id + "/review-pack.zip"),
+    );
+    bind("#analysis-repro", "click", async () => {
+      const out = $("#analysis-repro-out");
+      out.style.display = "";
+      out.innerHTML = "<p>正在按冻结参数重新计算并对比…</p>";
+      try {
+        const check = await api("/analyses/" + id + "/reproduce", {
+          method: "POST",
+        });
+        out.innerHTML = `<h3>复现校验：${escape(check.status)}</h3>
+          <p>对比数值 ${check.numeric_compared} 项 · 最大绝对偏差 ${check.max_abs_diff} · 最大相对偏差 ${check.max_rel_diff}</p>
+          ${check.diffs.length ? `<pre>${escape(JSON.stringify(check.diffs, null, 2))}</pre>` : ""}
+          <p class="notice">${escape(check.note)}</p>
+          <a href="#/analyses/${check.analysis_id}">查看复核记录 ${escape(check.analysis_id)} →</a>`;
+      } catch (error) {
+        out.innerHTML = `<p class="notice">${escape(error.message)}</p>`;
+      }
+    });
     return;
   }
   const records = await api("/analyses");

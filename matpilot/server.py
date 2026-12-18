@@ -36,6 +36,7 @@ from . import (
     migrations,
     providers,
     assistant,
+    repro,
 )
 from .runtime import mcp_command
 
@@ -498,6 +499,18 @@ def input_archive(analysis_id: str):
         for name, content in record["result"]["files"].items():
             archive.writestr(name, content)
     return download(output.getvalue(), analysis_id + "-inputs.zip", "application/zip")
+
+
+@app.get("/api/analyses/{analysis_id}/review-pack.zip")
+def review_pack(analysis_id: str):
+    return download(
+        repro.review_pack(analysis_id), analysis_id + "-review-pack.zip", "application/zip"
+    )
+
+
+@app.post("/api/analyses/{analysis_id}/reproduce")
+def reproduce_analysis(analysis_id: str):
+    return repro.reproduce(analysis_id)
 
 
 @app.post("/api/query")
